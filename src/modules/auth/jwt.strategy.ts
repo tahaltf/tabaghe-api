@@ -2,14 +2,20 @@ import { ExtractJwt, Strategy } from 'passport-jwt';
 import { PassportStrategy } from '@nestjs/passport';
 import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import type { Request } from 'express';
 import { resolveJwtAccessSecret } from '../../config/jwt-secrets.util';
 import { UserRole } from '@prisma/client';
 import { AuthenticatedUser, JwtPayload } from '../../shared/contracts/auth';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
+import { ACCESS_COOKIE, extractBearerToken, readCookie } from './auth-cookies.util';
 
 /** بدون کش، هر درخواست احراز‌شده یک round-trip اضافه به DB دارد. Short TTL limits stale disabled/role state. */
 const JWT_VALIDATE_CACHE_TTL_MS = 3_000;
 const JWT_VALIDATE_CACHE_MAX = 8_000;
+
+function jwtFromCookieOrBearer(req: Request): string | null {
+  return extractBearerToken(req) || readCookie(req, ACCESS_COOKIE);
+}
 
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy) {
@@ -23,7 +29,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     private readonly prisma: PrismaService,
   ) {
     super({
-      jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
+      jwtFromRequest: ExtractJwt.fromExtractors([jwtFromCookieOrBearer]),
       ignoreExpiration: false,
       secretOrKey: resolveJwtAccessSecret(configService),
     });

@@ -13,10 +13,13 @@ import {
   Post,
   Put,
   Query,
+  Req,
+  Res,
   UploadedFile,
   UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
+import type { Request, Response } from 'express';
 import { RawResponse } from '../../../common/decorators/raw-response.decorator';
 import { FileInterceptor } from '@nestjs/platform-express';
 import type { Express } from 'express';
@@ -47,6 +50,14 @@ import { AdminUpdateUserProfileDto } from '../dto/admin-update-user-profile.dto'
 import { PatchUserPanelAccessDto } from '../../users/dto/patch-user-panel-access.dto';
 import { UserPanelAccessService } from '../../users/user-panel-access.service';
 import { AuthenticatedUser } from '../../../shared/contracts/auth';
+import {
+  ACCESS_COOKIE,
+  extractBearerToken,
+  readCookie,
+  REFRESH_COOKIE,
+  setAuthCookies,
+  setImpersonationStashCookies,
+} from '../../auth/auth-cookies.util';
 
 @Controller('admin/users')
 @UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
@@ -287,10 +298,14 @@ export class AdminUsersQueryController {
 
   /**
    * Admin impersonation: returns a token pair for the target user.
-   * Used by the admin panel's "Login as user" button.
+   * Stashes current admin cookies HttpOnly so stop-impersonation can restore them.
    */
   @Post(':id/impersonate')
-  async impersonate(@Param('id') id: string) {
+  async impersonate(
+    @Param('id') id: string,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
     const user = await this.prisma.user.findUnique({
       where: { id },
       select: {
@@ -309,6 +324,23 @@ export class AdminUsersQueryController {
       status: user.status,
       isVerified: user.isVerified,
     });
+
+    const adminAccess =
+      extractBearerToken(req) || readCookie(req, ACCESS_COOKIE);
+    const adminRefresh = readCookie(req, REFRESH_COOKIE);
+    const ttl = {
+      accessSec: this.tokens.accessTtlSeconds(),
+      refreshSec: this.tokens.refreshTtlSeconds(),
+    };
+    if (adminAccess && adminRefresh) {
+      setImpersonationStashCookies(
+        res,
+        { accessToken: adminAccess, refreshToken: adminRefresh },
+        ttl,
+      );
+    }
+    setAuthCookies(res, pair, ttl);
+
     return { ...pair, user };
   }
 }

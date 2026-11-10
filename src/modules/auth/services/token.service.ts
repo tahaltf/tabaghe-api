@@ -89,14 +89,14 @@ export class TokenService {
     return resolveJwtRefreshSecret(this.configService);
   }
 
-  private accessTtlSeconds(): number {
+  accessTtlSeconds(): number {
     return this.readTtlSeconds(
       'JWT_ACCESS_TTL_SECONDS',
       DEFAULT_ACCESS_TTL_SECONDS,
     );
   }
 
-  private refreshTtlSeconds(): number {
+  refreshTtlSeconds(): number {
     return this.readTtlSeconds(
       'JWT_REFRESH_TTL_SECONDS',
       DEFAULT_REFRESH_TTL_SECONDS,
