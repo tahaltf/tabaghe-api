@@ -32,18 +32,18 @@ export function formatUserDisplayName(
   return fallback;
 }
 
-/** حرف اول نام کوچک برای آواتار — بدون چسباندن به نام خانوادگی. */
+/** حرف اول نام عمومی برای آواتار — اولویت با نام نمایشی/فروشگاه. */
 export function formatUserInitials(
   user: UserNameFields | null | undefined,
 ): string {
-  const first = user?.firstName?.trim();
-  if (first) return avatarInitialChar(first);
-
   const display = user?.displayName?.trim();
   if (display) {
     const firstPart = display.split(/\s+/).filter(Boolean)[0] ?? display;
     return avatarInitialChar(firstPart);
   }
+
+  const first = user?.firstName?.trim();
+  if (first) return avatarInitialChar(first);
 
   const last = user?.lastName?.trim();
   if (last) return avatarInitialChar(last);

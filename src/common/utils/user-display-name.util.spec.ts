@@ -46,6 +46,16 @@ describe('user-display-name.util', () => {
     ).toBe('ع');
   });
 
+  it('prefers displayName initial over legal firstName', () => {
+    expect(
+      formatUserInitials({
+        displayName: 'وینارا',
+        firstName: 'داوود',
+        lastName: 'خسروی',
+      }),
+    ).toBe('و');
+  });
+
   it('builds initials from displayName when firstName missing', () => {
     expect(
       formatUserInitials({ displayName: 'علی طبقه' }),
