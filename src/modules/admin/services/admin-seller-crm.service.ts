@@ -114,7 +114,7 @@ export class AdminSellerCrmService {
   async board() {
     const leads = await this.prisma.sellerLead.findMany({
       where: {},
-      select: LEAD_CARD_SELECT,
+      select: { ...LEAD_CARD_SELECT, notes: true },
       orderBy: [{ nextFollowUpAt: 'asc' }, { updatedAt: 'desc' }],
       take: 500,
     });
