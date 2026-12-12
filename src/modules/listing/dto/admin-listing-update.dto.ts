@@ -32,6 +32,11 @@ const toBoolean = ({ value }: { value: unknown }): boolean | undefined => {
 export class AdminListingUpdateDto {
   @IsOptional()
   @IsString()
+  @MinLength(1)
+  categoryId?: string;
+
+  @IsOptional()
+  @IsString()
   @MinLength(2)
   @MaxLength(200)
   title?: string;

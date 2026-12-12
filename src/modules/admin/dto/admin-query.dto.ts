@@ -61,6 +61,16 @@ export class AdminUserListQueryDto extends AdminListQueryDto {
   @IsOptional()
   @IsEnum(UserRole)
   role?: UserRole;
+
+  /** yes = lastLoginAt پر است، no = هرگز لاگین نکرده */
+  @IsOptional()
+  @IsIn(['yes', 'no'])
+  hasLogin?: 'yes' | 'no';
+
+  /** yes = حداقل یک آگهی، no = بدون آگهی */
+  @IsOptional()
+  @IsIn(['yes', 'no'])
+  hasListings?: 'yes' | 'no';
 }
 
 export class AdminListingListQueryDto extends AdminListQueryDto {

@@ -302,6 +302,59 @@ export class AdminUsersQueryService {
     return unique.map((phone) => `${phone},`).join('\n') + '\n';
   }
 
+  /**
+   * خروجی CSV کاربران با همان فیلتر لیست. بدون صفحه‌بندی.
+   * کد ملی و ایمیل عمداً در فایل نیستند.
+   */
+  async exportUsersCsv(
+    actor: AuthenticatedUser,
+    query: AdminUserListQueryDto,
+  ): Promise<string> {
+    const where = this.buildListWhere(actor, query);
+    const rows = await this.prisma.user.findMany({
+      where,
+      select: {
+        displayName: true,
+        firstName: true,
+        lastName: true,
+        phone: true,
+        status: true,
+        role: true,
+        lastLoginAt: true,
+        createdAt: true,
+        _count: { select: { listings: true } },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    const header = [
+      'نام',
+      'موبایل',
+      'وضعیت احراز',
+      'نقش',
+      'آخرین ورود',
+      'تعداد آگهی',
+      'تاریخ عضویت',
+    ];
+    const lines = [
+      header.map(csvCell).join(','),
+      ...rows.map((row) =>
+        [
+          userExportName(row),
+          row.phone ? `\t${row.phone}` : '',
+          USER_STATUS_FA[row.status] ?? row.status,
+          USER_ROLE_FA[row.role] ?? row.role,
+          csvDate(row.lastLoginAt),
+          String(row._count.listings),
+          csvDate(row.createdAt),
+        ]
+          .map(csvCell)
+          .join(','),
+      ),
+    ];
+    return `\uFEFF${lines.join('\n')}\n`;
+  }
+
   private buildListWhere(
     actor: AuthenticatedUser,
     query: AdminUserListQueryDto,
@@ -312,6 +365,10 @@ export class AdminUsersQueryService {
     if (actor.role === UserRole.ADMIN) {
       where.role = UserRole.USER;
     }
+    if (query.hasLogin === 'yes') where.lastLoginAt = { not: null };
+    if (query.hasLogin === 'no') where.lastLoginAt = null;
+    if (query.hasListings === 'yes') where.listings = { some: {} };
+    if (query.hasListings === 'no') where.listings = { none: {} };
     if (query.search) {
       const s = query.search.trim();
       where.OR = [
@@ -1357,4 +1414,51 @@ export class AdminUsersQueryService {
     };
     return allowed[sortBy ?? ''] ?? { createdAt: dir };
   }
+}
+
+const USER_STATUS_FA: Record<UserStatus, string> = {
+  INCOMPLETE: 'ناقص',
+  PENDING: 'در انتظار بررسی',
+  APPROVED: 'تایید شده',
+  REJECTED: 'رد شده',
+};
+
+const USER_ROLE_FA: Record<UserRole, string> = {
+  USER: 'کاربر',
+  ADMIN: 'مدیر',
+  GODADMIN: 'گاد ادمین',
+};
+
+function userExportName(row: {
+  displayName: string | null;
+  firstName: string | null;
+  lastName: string | null;
+}): string {
+  const display = row.displayName?.trim();
+  if (display) return display;
+  return [row.firstName, row.lastName]
+    .map((part) => part?.trim())
+    .filter((part): part is string => !!part)
+    .join(' ');
+}
+
+function csvDate(value: Date | null): string {
+  if (!value) return '';
+  try {
+    return new Intl.DateTimeFormat('fa-IR', {
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+    }).format(value);
+  } catch {
+    return value.toISOString();
+  }
+}
+
+function csvCell(value: string | number): string {
+  const text = String(value ?? '');
+  if (/[",\n\r]/.test(text)) return `"${text.replace(/"/g, '""')}"`;
+  return text;
 }

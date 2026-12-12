@@ -23,6 +23,7 @@ import { ListingNotificationBatchService } from '../../../common/notification/li
 import { validateListingSalePricing } from '../../../common/listing/listing-price.util';
 import { normalizeVariableListing } from '../../../common/listing/listing-variation.util';
 import { syncListingVariations } from '../../../common/listing/listing-variation.persist';
+import { isCategorySelectableForListing } from '../../../common/category-visibility.util';
 
 const ADMIN_LISTING_INCLUDE = {
   direct: true,
@@ -179,6 +180,52 @@ export class ListingAdminService {
     });
   }
 
+  private async assertAdminCategoryAllowed(
+    listing: { type: ListingType; sellerRequiresVerification: boolean },
+    categoryId: string,
+  ): Promise<void> {
+    const id = categoryId.trim();
+    if (!id) {
+      throw new BadRequestException('دسته‌بندی را انتخاب کنید');
+    }
+    const rows = await this.prisma.category.findMany({
+      select: {
+        id: true,
+        parentId: true,
+        isActive: true,
+        verificationEnabled: true,
+        title: true,
+      },
+    });
+    const byId = new Map(
+      rows.map((row) => [
+        row.id,
+        { id: row.id, parentId: row.parentId, isActive: row.isActive },
+      ]),
+    );
+    if (!isCategorySelectableForListing(id, byId)) {
+      throw new BadRequestException(
+        'دسته‌بندی انتخاب‌شده برای آگهی قابل استفاده نیست. یک دستهٔ فعال و بدون زیردسته انتخاب کنید.',
+      );
+    }
+    const category = rows.find((row) => row.id === id);
+    if (!category) {
+      throw new BadRequestException('دسته‌بندی یافت نشد');
+    }
+    const needsVerification =
+      listing.sellerRequiresVerification || listing.type === ListingType.EXCHANGE;
+    if (needsVerification && category.verificationEnabled === false) {
+      if (listing.type === ListingType.EXCHANGE) {
+        throw new BadRequestException(
+          `دسته «${category.title}» امکان کارشناسی ندارد؛ آگهی معاوضه برای این دسته مجاز نیست.`,
+        );
+      }
+      throw new BadRequestException(
+        `دسته «${category.title}» امکان کارشناسی ندارد؛ این آگهی تضمین سلامت کالا دارد.`,
+      );
+    }
+  }
+
   private hasAdminUpdateFields(dto: AdminListingUpdateDto): boolean {
     return Object.keys(dto).some(
       (k) => dto[k as keyof AdminListingUpdateDto] !== undefined,
@@ -228,6 +275,15 @@ export class ListingAdminService {
     }
 
     const listingData: Prisma.ListingUpdateInput = {};
+    if (dto.categoryId !== undefined && dto.categoryId !== listing.categoryId) {
+      if (activeOrder) {
+        throw new BadRequestException(
+          'به‌دلیل سفارش فعال روی این آگهی، تغییر دسته‌بندی امکان‌پذیر نیست.',
+        );
+      }
+      await this.assertAdminCategoryAllowed(listing, dto.categoryId);
+      listingData.category = { connect: { id: dto.categoryId.trim() } };
+    }
     if (dto.title !== undefined) {
       const title = dto.title.trim();
       if (title.length < 2) {

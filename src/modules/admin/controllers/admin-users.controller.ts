@@ -94,6 +94,17 @@ export class AdminUsersQueryController {
     return this.service.exportPhonesTxt(actor, query);
   }
 
+  @Get('export.csv')
+  @RawResponse()
+  @Header('Content-Type', 'text/csv; charset=utf-8')
+  @Header('Content-Disposition', 'attachment; filename="users.csv"')
+  exportUsersCsv(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Query() query: AdminUserListQueryDto,
+  ) {
+    return this.service.exportUsersCsv(actor, query);
+  }
+
   @Get(':id')
   detail(@CurrentUser() actor: AuthenticatedUser, @Param('id') id: string) {
     return this.service.detail(actor, id);
