@@ -1,5 +1,6 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { OrdersCheckoutService } from './services/command/orders-checkout.service';
+import { ShipmentCityService } from './shipment-city.service';
 import { OrdersShippingService } from './services/command/orders-shipping.service';
 import { OrdersEarlyEscrowService } from './services/command/orders-early-escrow.service';
 import { OrdersCompletionService } from './services/command/orders-completion.service';
@@ -47,6 +48,7 @@ describe('Orders domain services', () => {
     systemSetting: {
       findFirst: jest.fn().mockResolvedValue(null),
       findUnique: jest.fn().mockResolvedValue(null),
+      findMany: jest.fn().mockResolvedValue([]),
     },
     $transaction: jest.fn(),
   };
@@ -91,6 +93,21 @@ describe('Orders domain services', () => {
   const listingCommandMock = {
     rejectAfterTradeFailure: jest.fn().mockResolvedValue(undefined),
   };
+  const shipmentCityMock = {
+    eligibilityForOrder: jest.fn().mockResolvedValue({
+      sellerToDestination: false,
+      buyerToHub: false,
+      sellerToHub: false,
+      hubToBuyer: false,
+      hubToSeller: false,
+      returnBuyerToSeller: false,
+      sellerOriginAddresses: [],
+    }),
+    resolvePlace: jest.fn().mockResolvedValue(null),
+    resolveHubPlace: jest.fn().mockResolvedValue(null),
+    assertSellerCourierOrigin: jest.fn(),
+  };
+
   const enrichmentMock = {
     computeBuyerConfirmDeadlineNow: jest.fn(),
     ensureBuyerConfirmDeadline: jest.fn(),
@@ -105,6 +122,18 @@ describe('Orders domain services', () => {
 
   beforeEach(async () => {
     jest.clearAllMocks();
+    shipmentCityMock.eligibilityForOrder.mockResolvedValue({
+      sellerToDestination: false,
+      buyerToHub: false,
+      sellerToHub: false,
+      hubToBuyer: false,
+      hubToSeller: false,
+      returnBuyerToSeller: false,
+      sellerOriginAddresses: [],
+    });
+    shipmentCityMock.resolvePlace.mockResolvedValue(null);
+    shipmentCityMock.resolveHubPlace.mockResolvedValue(null);
+    shipmentCityMock.assertSellerCourierOrigin.mockReset();
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         OrdersCheckoutService,
@@ -116,6 +145,10 @@ describe('Orders domain services', () => {
         OrdersCompletionService,
         OrdersSchedulerService,
         OrdersSettingsService,
+        {
+          provide: ShipmentCityService,
+          useValue: shipmentCityMock,
+        },
         { provide: PrismaService, useValue: prismaMock },
         { provide: WalletService, useValue: walletMock },
         { provide: FeeCalculatorService, useValue: feeMock },
@@ -206,6 +239,7 @@ describe('Orders domain services', () => {
           return Promise.resolve(null);
         }),
         findFirst: jest.fn().mockResolvedValue(null),
+        findMany: jest.fn().mockResolvedValue([]),
       },
       exchangeOffer: {
         findUnique: jest.fn().mockResolvedValue({
@@ -331,6 +365,7 @@ describe('Orders domain services', () => {
           return Promise.resolve(null);
         }),
         findFirst: jest.fn().mockResolvedValue(null),
+        findMany: jest.fn().mockResolvedValue([]),
       },
       exchangeOffer: {
         findUnique: jest
@@ -1132,6 +1167,140 @@ describe('Orders domain services', () => {
       expect(earlyEscrowMock.tryTrustedShipmentRelease).not.toHaveBeenCalled();
       expect(walletMock.releaseEscrow).not.toHaveBeenCalled();
     });
+
+    it('rejects courier when name or phone is missing', async () => {
+      await expect(
+        shipping.updateTrackingCode(
+          'seller-1',
+          'ord-1',
+          {
+            shipmentMethod: 'COURIER',
+            courierName: '',
+            courierPhone: '09121234567',
+            videoPath: 'video.mp4',
+          },
+        ),
+      ).rejects.toThrow('نام پیک الزامی است');
+
+      await expect(
+        shipping.updateTrackingCode(
+          'seller-1',
+          'ord-1',
+          {
+            shipmentMethod: 'COURIER',
+            courierName: 'علی رضایی',
+            courierPhone: '02112345678',
+            videoPath: 'video.mp4',
+          },
+        ),
+      ).rejects.toThrow('شماره تماس پیک باید موبایل معتبر ایران باشد');
+    });
+
+    it('requires packaging video for courier shipments', async () => {
+      await expect(
+        shipping.updateTrackingCode('seller-1', 'ord-1', {
+          shipmentMethod: 'COURIER',
+          courierName: 'علی رضایی',
+          courierPhone: '09121234567',
+        }),
+      ).rejects.toThrow('ویدیوی بسته‌بندی کالا الزامی است');
+    });
+
+    it('rejects courier when origin and destination cities differ', async () => {
+      prismaMock.order.findUnique = jest.fn().mockResolvedValue({
+        id: 'ord-1',
+        type: OrderType.DIRECT,
+        status: OrderStatus.PAID,
+        sellerId: 'seller-1',
+        buyerId: 'buyer-1',
+        listingId: 'lst-1',
+        trackingCode: null,
+        sellerTrackingCode: null,
+        requiresVerification: false,
+        shippingDeadline: new Date(Date.now() + 86_400_000),
+        listing: { sellerRequiresVerification: false },
+      });
+      shipmentCityMock.assertSellerCourierOrigin.mockRejectedValue(
+        new Error(
+          'برای ارسال با پیک باید آدرس مبدأ هم‌شهر مقصد را انتخاب کنید',
+        ),
+      );
+
+      await expect(
+        shipping.updateTrackingCode('seller-1', 'ord-1', {
+          shipmentMethod: 'COURIER',
+          courierName: 'علی رضایی',
+          courierPhone: '09121234567',
+          originAddressId: 'addr-1',
+          videoPath: 'video.mp4',
+        }),
+      ).rejects.toThrow('آدرس مبدأ هم‌شهر مقصد');
+    });
+
+    it('stores courier shipment without a postal tracking code', async () => {
+      prismaMock.order.findUnique = jest.fn().mockResolvedValue({
+        id: 'ord-courier',
+        type: OrderType.DIRECT,
+        status: OrderStatus.PAID,
+        sellerId: 'seller-1',
+        buyerId: 'buyer-1',
+        listingId: 'lst-courier',
+        trackingCode: null,
+        sellerTrackingCode: null,
+        requiresVerification: false,
+        shippingDeadline: new Date(Date.now() + 86_400_000),
+        listing: { sellerRequiresVerification: false },
+      });
+      prismaMock.order.update = jest.fn().mockResolvedValue({
+        id: 'ord-courier',
+        buyerId: 'buyer-1',
+        sellerId: 'seller-1',
+        listingId: 'lst-courier',
+        status: OrderStatus.SHIPPED,
+      });
+      prismaMock.$transaction.mockImplementation(async (fn: any) => fn({}));
+      shipmentCityMock.assertSellerCourierOrigin.mockResolvedValue({
+        id: 'addr-1',
+        title: 'خانه',
+        province: 'تهران',
+        city: 'تهران',
+      });
+
+      await shipping.updateTrackingCode('seller-1', 'ord-courier', {
+        shipmentMethod: 'COURIER',
+        courierName: 'علی رضایی',
+        courierPhone: '09121234567',
+        originAddressId: 'addr-1',
+        videoPath: 'video-courier.mp4',
+      });
+
+      expect(prismaMock.order.update).toHaveBeenCalledWith({
+        where: { id: 'ord-courier' },
+        data: expect.objectContaining({
+          shipmentMethod: 'COURIER',
+          courierName: 'علی رضایی',
+          courierPhone: '09121234567',
+          trackingCode: null,
+          packagingVideo: 'video-courier.mp4',
+          status: OrderStatus.SHIPPED,
+        }),
+      });
+    });
+  });
+
+  it('does not treat a courier shipment as an expired shipping deadline', async () => {
+    const expired = await scheduler.isShippingDeadlineExpired({
+      status: OrderStatus.PAID,
+      type: OrderType.DIRECT,
+      shippingDeadline: new Date(Date.now() - 60_000),
+      trackingCode: null,
+      sellerTrackingCode: null,
+      shipmentMethod: 'COURIER',
+      courierName: 'علی رضایی',
+      updatedAt: new Date(),
+      createdAt: new Date(),
+    });
+    expect(expired).toBe(false);
   });
 
   describe('purgeCompletedOrderVideos', () => {

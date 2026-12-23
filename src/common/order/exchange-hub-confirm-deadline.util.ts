@@ -76,6 +76,10 @@ export function isExchangeAutoConfirmDue(
     buyerConfirmDeadline?: Date | string | null;
     hubToBuyerTrackingCode?: string | null;
     hubToSellerTrackingCode?: string | null;
+    hubToBuyerShipmentMethod?: string | null;
+    hubToSellerShipmentMethod?: string | null;
+    hubToBuyerCourierName?: string | null;
+    hubToSellerCourierName?: string | null;
     buyerConfirmedDelivery?: boolean;
     sellerConfirmedDelivery?: boolean;
     exchangeHubInspection?: unknown;
@@ -88,7 +92,11 @@ export function isExchangeAutoConfirmDue(
   return (
     isExchangeLegConfirmDeadlineExpired(
       {
-        hubTrackingCode: order.hubToBuyerTrackingCode,
+        hubTrackingCode:
+          order.hubToBuyerShipmentMethod === 'COURIER' &&
+          String(order.hubToBuyerCourierName ?? '').trim()
+            ? 'COURIER'
+            : order.hubToBuyerTrackingCode,
         alreadyConfirmed: Boolean(order.buyerConfirmedDelivery),
         inspection,
         leg: 'BUYER',
@@ -98,7 +106,11 @@ export function isExchangeAutoConfirmDue(
     ) ||
     isExchangeLegConfirmDeadlineExpired(
       {
-        hubTrackingCode: order.hubToSellerTrackingCode,
+        hubTrackingCode:
+          order.hubToSellerShipmentMethod === 'COURIER' &&
+          String(order.hubToSellerCourierName ?? '').trim()
+            ? 'COURIER'
+            : order.hubToSellerTrackingCode,
         alreadyConfirmed: Boolean(order.sellerConfirmedDelivery),
         inspection,
         leg: 'SELLER',

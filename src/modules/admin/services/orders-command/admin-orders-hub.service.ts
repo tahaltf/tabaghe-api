@@ -35,6 +35,16 @@ import {
 } from '../../../../common/order/exchange-hub-confirm-deadline.util';
 import { OperationalNotifyService } from '../../../notification/operational-notify.service';
 import { OrdersEarlyEscrowService } from '../../../orders/services/command/orders-early-escrow.service';
+import { ShipmentCityService } from '../../../orders/shipment-city.service';
+import {
+  assertCourierFields,
+  resolveShipmentMethod,
+} from '../../../../common/shipping/courier-input.util';
+import {
+  courierSummary,
+  hasShipmentProof,
+  shipmentProofCode,
+} from '../../../../common/shipping/shipment-proof.util';
 
 @Injectable()
 export class AdminOrdersHubService {
@@ -46,6 +56,7 @@ export class AdminOrdersHubService {
     private readonly listingCommand: ListingCommandService,
     private readonly operationalNotify: OperationalNotifyService,
     private readonly earlyEscrow: OrdersEarlyEscrowService,
+    private readonly shipmentCity: ShipmentCityService,
   ) {}
 
   private async dispatchHubNotifications(
@@ -77,6 +88,20 @@ export class AdminOrdersHubService {
         status: true,
         hubToBuyerTrackingCode: true,
         hubToSellerTrackingCode: true,
+        hubToBuyerShipmentMethod: true,
+        hubToSellerShipmentMethod: true,
+        hubToBuyerCourierName: true,
+        hubToSellerCourierName: true,
+        shippingProvince: true,
+        shippingCity: true,
+        shippingPostalCode: true,
+        shippingAddress: true,
+        sellerShippingProvince: true,
+        sellerShippingCity: true,
+        sellerShippingPostalCode: true,
+        sellerShippingAddress: true,
+        platformProvince: true,
+        platformCity: true,
         exchangeHubInspection: true,
         buyerConfirmDeadline: true,
         cancelReason: true,
@@ -107,20 +132,93 @@ export class AdminOrdersHubService {
       );
     }
 
-    if (isDirectHubReturnFlow) {
-      const sellerReturnCode = (dto.hubToSellerTrackingCode ?? '').trim();
-      if (sellerReturnCode.length < 3) {
+    const buyerMethod = dto.hubToBuyerShipmentMethod
+      ? resolveShipmentMethod(dto.hubToBuyerShipmentMethod)
+      : dto.hubToBuyerTrackingCode
+        ? 'POST'
+        : existing.hubToBuyerShipmentMethod;
+    const sellerMethod = dto.hubToSellerShipmentMethod
+      ? resolveShipmentMethod(dto.hubToSellerShipmentMethod)
+      : dto.hubToSellerTrackingCode
+        ? 'POST'
+        : existing.hubToSellerShipmentMethod;
+
+    if (dto.hubToBuyerShipmentMethod === 'COURIER' || dto.hubToBuyerCourierName) {
+      const courier = assertCourierFields({
+        courierName: dto.hubToBuyerCourierName,
+        courierPhone: dto.hubToBuyerCourierPhone,
+      });
+      dto.hubToBuyerCourierName = courier.courierName;
+      dto.hubToBuyerCourierPhone = courier.courierPhone;
+      const eligibility = await this.shipmentCity.eligibilityForOrder({
+        ...existing,
+        type: existing.type,
+        requiresVerification: true,
+      });
+      if (!eligibility.hubToBuyer) {
         throw new BadRequestException(
-          'کد رهگیری مرجوع از هاب به فروشنده الزامی است',
+          'ارسال با پیک فقط وقتی استان و شهر هاب و گیرنده یکی باشد ممکن است',
+        );
+      }
+    }
+    if (
+      (existing.type === 'EXCHANGE' || isDirectHubReturnFlow) &&
+      (dto.hubToSellerShipmentMethod === 'COURIER' || dto.hubToSellerCourierName)
+    ) {
+      const courier = assertCourierFields({
+        courierName: dto.hubToSellerCourierName,
+        courierPhone: dto.hubToSellerCourierPhone,
+      });
+      dto.hubToSellerCourierName = courier.courierName;
+      dto.hubToSellerCourierPhone = courier.courierPhone;
+      const eligibility = await this.shipmentCity.eligibilityForOrder({
+        ...existing,
+        type: existing.type,
+        requiresVerification: true,
+      });
+      if (!eligibility.hubToSeller) {
+        throw new BadRequestException(
+          'ارسال با پیک فقط وقتی استان و شهر هاب و گیرنده یکی باشد ممکن است',
         );
       }
     }
 
-    const nextBuyerTracking =
-      dto.hubToBuyerTrackingCode ?? existing.hubToBuyerTrackingCode;
+    if (isDirectHubReturnFlow) {
+      const sellerReturnProof = shipmentProofCode({
+        trackingCode: dto.hubToSellerTrackingCode,
+        shipmentMethod: sellerMethod,
+        courierName: dto.hubToSellerCourierName,
+      });
+      if (!sellerReturnProof) {
+        throw new BadRequestException(
+          'کد رهگیری یا اطلاعات پیک مرجوع از هاب به فروشنده الزامی است',
+        );
+      }
+    }
+
+    const nextBuyerTracking = shipmentProofCode({
+      trackingCode:
+        dto.hubToBuyerShipmentMethod === 'COURIER'
+          ? null
+          : (dto.hubToBuyerTrackingCode ?? existing.hubToBuyerTrackingCode),
+      shipmentMethod:
+        dto.hubToBuyerShipmentMethod ?? existing.hubToBuyerShipmentMethod,
+      courierName:
+        dto.hubToBuyerCourierName ?? existing.hubToBuyerCourierName,
+    });
     const nextSellerTracking =
       existing.type === 'EXCHANGE' || isDirectHubReturnFlow
-        ? (dto.hubToSellerTrackingCode ?? existing.hubToSellerTrackingCode)
+        ? shipmentProofCode({
+            trackingCode:
+              dto.hubToSellerShipmentMethod === 'COURIER'
+                ? null
+                : (dto.hubToSellerTrackingCode ??
+                  existing.hubToSellerTrackingCode),
+            shipmentMethod:
+              dto.hubToSellerShipmentMethod ?? existing.hubToSellerShipmentMethod,
+            courierName:
+              dto.hubToSellerCourierName ?? existing.hubToSellerCourierName,
+          })
         : existing.hubToSellerTrackingCode;
     const returnShipmentCompleted = isDirectHubReturnFlow
       ? Boolean(nextSellerTracking)
@@ -162,8 +260,12 @@ export class AdminOrdersHubService {
         {};
       if (
         isFirstHubShipmentForLeg(
-          existing.hubToBuyerTrackingCode,
-          dto.hubToBuyerTrackingCode,
+          shipmentProofCode({
+            trackingCode: existing.hubToBuyerTrackingCode,
+            shipmentMethod: existing.hubToBuyerShipmentMethod,
+            courierName: existing.hubToBuyerCourierName,
+          }),
+          nextBuyerTracking ?? undefined,
         )
       ) {
         patched = mergeExchangeLegConfirmDeadline(
@@ -174,8 +276,14 @@ export class AdminOrdersHubService {
       }
       if (
         isFirstHubShipmentForLeg(
-          existing.hubToSellerTrackingCode,
-          dto.hubToSellerTrackingCode,
+          shipmentProofCode({
+            trackingCode: existing.hubToSellerTrackingCode,
+            shipmentMethod: existing.hubToSellerShipmentMethod,
+            courierName: existing.hubToSellerCourierName,
+          }),
+          typeof nextSellerTracking === 'string'
+            ? nextSellerTracking
+            : undefined,
         )
       ) {
         patched = mergeExchangeLegConfirmDeadline(
@@ -192,11 +300,49 @@ export class AdminOrdersHubService {
       data: {
         hubToBuyerTrackingCode: isDirectHubReturnFlow
           ? existing.hubToBuyerTrackingCode
-          : dto.hubToBuyerTrackingCode,
+          : dto.hubToBuyerShipmentMethod === 'COURIER'
+            ? null
+            : dto.hubToBuyerTrackingCode,
         hubToSellerTrackingCode:
           existing.type === 'EXCHANGE' || isDirectHubReturnFlow
-            ? dto.hubToSellerTrackingCode
+            ? dto.hubToSellerShipmentMethod === 'COURIER'
+              ? null
+              : dto.hubToSellerTrackingCode
             : undefined,
+        ...(dto.hubToBuyerShipmentMethod
+          ? {
+              hubToBuyerShipmentMethod: dto.hubToBuyerShipmentMethod,
+              hubToBuyerCourierName:
+                dto.hubToBuyerShipmentMethod === 'COURIER'
+                  ? dto.hubToBuyerCourierName
+                  : null,
+              hubToBuyerCourierPhone:
+                dto.hubToBuyerShipmentMethod === 'COURIER'
+                  ? dto.hubToBuyerCourierPhone
+                  : null,
+              hubToBuyerCourierPhoto:
+                dto.hubToBuyerShipmentMethod === 'COURIER'
+                  ? (dto.hubToBuyerCourierPhoto ?? null)
+                  : null,
+            }
+          : {}),
+        ...(dto.hubToSellerShipmentMethod
+          ? {
+              hubToSellerShipmentMethod: dto.hubToSellerShipmentMethod,
+              hubToSellerCourierName:
+                dto.hubToSellerShipmentMethod === 'COURIER'
+                  ? dto.hubToSellerCourierName
+                  : null,
+              hubToSellerCourierPhone:
+                dto.hubToSellerShipmentMethod === 'COURIER'
+                  ? dto.hubToSellerCourierPhone
+                  : null,
+              hubToSellerCourierPhoto:
+                dto.hubToSellerShipmentMethod === 'COURIER'
+                  ? (dto.hubToSellerCourierPhoto ?? null)
+                  : null,
+            }
+          : {}),
         status: nextStatus,
         ...(isDirectHubReturnFlow && returnShipmentCompleted
           ? {
@@ -233,18 +379,31 @@ export class AdminOrdersHubService {
 
     const buyerNote =
       dto.note ??
-      (existing.type === 'EXCHANGE'
-        ? 'مرسوله خروجی مربوط به شما از هاب ارسال شد و کد رهگیری ثبت گردید.'
-        : 'مرسوله از هاب به مقصد شما ارسال شد و کد رهگیری ثبت گردید.');
+      (dto.hubToBuyerShipmentMethod === 'COURIER'
+        ? `مرسوله از هاب با ${courierSummary({
+            courierName: dto.hubToBuyerCourierName,
+            courierPhone: dto.hubToBuyerCourierPhone,
+          })} ارسال شد.`
+        : existing.type === 'EXCHANGE'
+          ? 'مرسوله خروجی مربوط به شما از هاب ارسال شد و کد رهگیری ثبت گردید.'
+          : 'مرسوله از هاب به مقصد شما ارسال شد و کد رهگیری ثبت گردید.');
 
     if (existing.type === 'EXCHANGE') {
       const buyerLegFirstShip = isFirstHubShipmentForLeg(
-        existing.hubToBuyerTrackingCode,
-        dto.hubToBuyerTrackingCode,
+        shipmentProofCode({
+          trackingCode: existing.hubToBuyerTrackingCode,
+          shipmentMethod: existing.hubToBuyerShipmentMethod,
+          courierName: existing.hubToBuyerCourierName,
+        }),
+        nextBuyerTracking ?? undefined,
       );
       const sellerLegFirstShip = isFirstHubShipmentForLeg(
-        existing.hubToSellerTrackingCode,
-        dto.hubToSellerTrackingCode,
+        shipmentProofCode({
+          trackingCode: existing.hubToSellerTrackingCode,
+          shipmentMethod: existing.hubToSellerShipmentMethod,
+          courierName: existing.hubToSellerCourierName,
+        }),
+        typeof nextSellerTracking === 'string' ? nextSellerTracking : undefined,
       );
       if (buyerLegFirstShip) {
         await this.operationalNotify.notifyExchangeHubOutboundShipped({
@@ -254,7 +413,13 @@ export class AdminOrdersHubService {
           listingId: existing.listingId,
           leg: 'TO_BUYER',
           status: nextStatus,
-          trackingCode: String(dto.hubToBuyerTrackingCode ?? '').trim(),
+          trackingCode:
+            dto.hubToBuyerShipmentMethod === 'COURIER'
+              ? courierSummary({
+                  courierName: dto.hubToBuyerCourierName,
+                  courierPhone: dto.hubToBuyerCourierPhone,
+                })
+              : String(dto.hubToBuyerTrackingCode ?? '').trim(),
           note: dto.note,
           isReturn: isExchangeReturnFlow,
         });
@@ -267,7 +432,13 @@ export class AdminOrdersHubService {
           listingId: existing.listingId,
           leg: 'TO_SELLER',
           status: nextStatus,
-          trackingCode: String(dto.hubToSellerTrackingCode ?? '').trim(),
+          trackingCode:
+            dto.hubToSellerShipmentMethod === 'COURIER'
+              ? courierSummary({
+                  courierName: dto.hubToSellerCourierName,
+                  courierPhone: dto.hubToSellerCourierPhone,
+                })
+              : String(dto.hubToSellerTrackingCode ?? '').trim(),
           note: dto.note,
           isReturn: isExchangeReturnFlow,
         });
@@ -280,7 +451,12 @@ export class AdminOrdersHubService {
         listingId: existing.listingId,
         note:
           dto.note ??
-          'کالا از هاب به آدرس فروشنده مرجوع شد و کد رهگیری ثبت گردید.',
+          (dto.hubToSellerShipmentMethod === 'COURIER'
+            ? `کالا از هاب با ${courierSummary({
+                courierName: dto.hubToSellerCourierName,
+                courierPhone: dto.hubToSellerCourierPhone,
+              })} به آدرس فروشنده مرجوع شد.`
+            : 'کالا از هاب به آدرس فروشنده مرجوع شد و کد رهگیری ثبت گردید.'),
       });
     } else {
       await this.operationalNotify.notifyShippedFromHubToBuyer({
@@ -568,6 +744,10 @@ export class AdminOrdersHubService {
         listingId: true,
         trackingCode: true,
         sellerTrackingCode: true,
+        shipmentMethod: true,
+        courierName: true,
+        buyerShipmentMethod: true,
+        buyerCourierName: true,
         exchangeHubInspection: true,
       },
     });
@@ -587,14 +767,24 @@ export class AdminOrdersHubService {
       );
     }
     if (dto.received) {
-      if (dto.side === 'LISTING' && !existing.trackingCode?.trim()) {
+      if (
+        dto.side === 'LISTING' &&
+        !existing.trackingCode?.trim() &&
+        !(existing.shipmentMethod === 'COURIER' && existing.courierName)
+      ) {
         throw new BadRequestException(
-          'تا ثبت کد رهگیری ارسال فروشنده، امکان ثبت دریافت کالای آگهی در هاب نیست',
+          'تا ثبت ارسال فروشنده، امکان ثبت دریافت کالای آگهی در هاب نیست',
         );
       }
-      if (dto.side === 'OFFER' && !existing.sellerTrackingCode?.trim()) {
+      if (
+        dto.side === 'OFFER' &&
+        !existing.sellerTrackingCode?.trim() &&
+        !(
+          existing.buyerShipmentMethod === 'COURIER' && existing.buyerCourierName
+        )
+      ) {
         throw new BadRequestException(
-          'تا ثبت کد رهگیری ارسال خریدار، امکان ثبت دریافت کالای پیشنهادی در هاب نیست',
+          'تا ثبت ارسال خریدار، امکان ثبت دریافت کالای پیشنهادی در هاب نیست',
         );
       }
     }

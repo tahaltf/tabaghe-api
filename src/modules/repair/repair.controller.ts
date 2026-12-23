@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Delete,
@@ -33,8 +34,9 @@ import {
 } from './dto/repair.dto';
 import {
   repairMediaMulterOptions,
-  repairShipVideoMulterOptions,
+  repairShipmentMulterOptions,
 } from '../../common/upload/repair-media-upload.config';
+import { validateUploadedFileSignature } from '../../common/upload/validate-uploaded-file.util';
 
 type RepairFiles = {
   images?: Express.Multer.File[];
@@ -131,14 +133,36 @@ export class RepairController {
 
   @Patch(':id/ship')
   @Throttle({ default: { limit: 5, ttl: 10 * 60_000 } })
-  @UseInterceptors(FileInterceptor('video', repairShipVideoMulterOptions))
+  @UseInterceptors(
+    FileFieldsInterceptor(
+      [
+        { name: 'video', maxCount: 1 },
+        { name: 'photo', maxCount: 1 },
+      ],
+      repairShipmentMulterOptions,
+    ),
+  )
   markShipped(
     @CurrentUser() user: AuthenticatedUser,
     @Param('id') id: string,
     @Body() dto: ShipRepairDto,
-    @UploadedFile() video?: Express.Multer.File,
+    @UploadedFiles()
+    files?: { video?: Express.Multer.File[]; photo?: Express.Multer.File[] },
   ) {
-    return this.service.markShippedByUser(user.id, id, dto, video);
+    const photo = files?.photo?.[0];
+    if (photo) {
+      if (photo.size > 5 * 1024 * 1024) {
+        throw new BadRequestException('حجم عکس پیک نباید بیشتر از ۵ مگابایت باشد');
+      }
+      validateUploadedFileSignature(photo, ['jpeg', 'png', 'webp'], 'عکس پیک');
+    }
+    return this.service.markShippedByUser(
+      user.id,
+      id,
+      dto,
+      files?.video?.[0],
+      photo,
+    );
   }
 
   @Patch(':id/respond-result')

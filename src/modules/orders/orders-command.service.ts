@@ -46,29 +46,32 @@ export class OrdersCommandService {
   updateTrackingCode(
     userId: string,
     orderId: string,
-    trackingCode: string,
-    videoPath?: string,
+    input: {
+      trackingCode?: string;
+      videoPath?: string;
+      shipmentMethod?: string;
+      courierName?: string;
+      courierPhone?: string;
+      courierPhoto?: string;
+      originAddressId?: string;
+    },
   ) {
-    return this.shipping.updateTrackingCode(
-      userId,
-      orderId,
-      trackingCode,
-      videoPath,
-    );
+    return this.shipping.updateTrackingCode(userId, orderId, input);
   }
 
   submitReturnTrackingCode(
     userId: string,
     orderId: string,
-    trackingCode: string,
-    videoPath?: string,
+    input: {
+      trackingCode?: string;
+      videoPath?: string;
+      shipmentMethod?: string;
+      courierName?: string;
+      courierPhone?: string;
+      courierPhoto?: string;
+    },
   ) {
-    return this.completion.submitReturnTrackingCode(
-      userId,
-      orderId,
-      trackingCode,
-      videoPath,
-    );
+    return this.completion.submitReturnTrackingCode(userId, orderId, input);
   }
 
   confirmReturnReceipt(userId: string, orderId: string) {

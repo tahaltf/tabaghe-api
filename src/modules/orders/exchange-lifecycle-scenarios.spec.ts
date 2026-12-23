@@ -34,6 +34,8 @@ import { AppSettingsService } from '../../shared/settings/app-settings.service';
 import { PaymentsService } from '../payments/payments.service';
 import { NotificationService } from '../notification/notification.service';
 import { ExchangeOrderNotifyService } from '../notification/exchange-order-notify.service';
+import { OperationalNotifyService } from '../notification/operational-notify.service';
+import { OrdersUnpaidCancelService } from './services/command/orders-unpaid-cancel.service';
 import { OrdersResponseEnrichmentService } from './services/query/orders-response-enrichment.service';
 import { OrderReputationService } from './order-reputation.service';
 import { ExchangeService } from '../exchange/exchange.service';
@@ -118,6 +120,13 @@ describe('Exchange lifecycle — payment timeout (scenarios 1–3)', () => {
         { provide: OrdersStateMachineService, useValue: { assertTransition: jest.fn() } },
         { provide: PaymentsService, useValue: {} },
         { provide: NotificationService, useValue: { create: jest.fn(), createMany: jest.fn() } },
+        {
+          provide: OperationalNotifyService,
+          useValue: {
+            notifyExchangeBothNoShipmentCancel: jest.fn().mockResolvedValue(undefined),
+            notifyExchangeOneSideNoShipmentCancel: jest.fn().mockResolvedValue(undefined),
+          },
+        },
         { provide: ExchangeOrderNotifyService, useValue: {} },
         { provide: OrderReputationService, useValue: orderReputationMock },
         { provide: ExchangeService, useValue: {} },
@@ -128,6 +137,10 @@ describe('Exchange lifecycle — payment timeout (scenarios 1–3)', () => {
           useValue: { isBuyerConfirmDeadlineExpired: jest.fn() },
         },
         { provide: OrdersCompletionService, useValue: { confirmOrder: jest.fn() } },
+        {
+          provide: OrdersUnpaidCancelService,
+          useValue: { cancelUnpaidOrder: jest.fn(), isOrderUnpaid: jest.fn() },
+        },
       ],
     }).compile();
     service = module.get(OrdersSchedulerService);
@@ -351,6 +364,11 @@ describe('Exchange lifecycle — hub inspection (scenarios 7–12)', () => {
       },
       ticket: { create: jest.fn().mockResolvedValue({ id: 'ticket-1' }) },
       notification: { createMany: jest.fn().mockResolvedValue({ count: 2 }) },
+      exchangeOffer: {
+        findUnique: jest
+          .fn()
+          .mockResolvedValue({ extraPayment: 200, isPayerMe: false }),
+      },
       $transaction: jest.fn(async (cb: (trx: typeof tx) => Promise<unknown>) =>
         cb(tx),
       ),
@@ -425,6 +443,12 @@ describe('Exchange lifecycle — hub inspection (scenarios 7–12)', () => {
         listingCommand as never,
         operationalNotify as never,
         earlyEscrow as never,
+        {
+          eligibilityForOrder: jest.fn().mockResolvedValue({
+            hubToBuyer: true,
+            hubToSeller: true,
+          }),
+        } as never,
       ),
       new AdminOrdersInspectionService(
         prisma as never,

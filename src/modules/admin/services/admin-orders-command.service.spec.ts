@@ -79,6 +79,12 @@ function createAdminOrdersCommandService(deps: {
       notifyExchangeHubOutboundShipped: jest.fn().mockResolvedValue(undefined),
     } as never,
     earlyEscrow as never,
+    {
+      eligibilityForOrder: jest.fn().mockResolvedValue({
+        hubToBuyer: true,
+        hubToSeller: true,
+      }),
+    } as never,
   );
   const inspection = new AdminOrdersInspectionService(
     deps.prisma as never,

@@ -31,6 +31,14 @@ import { OperationalNotifyService } from '../../../notification/operational-noti
 import { ReferralRewardService } from '../../../referral/referral-reward.service';
 import { OrdersEarlyEscrowService } from '../../../orders/services/command/orders-early-escrow.service';
 import { SELLER_ESCROW_RELEASE_REASON } from '../../../orders/seller-escrow-release.constants';
+import {
+  assertCourierFields,
+  resolveShipmentMethod,
+} from '../../../../common/shipping/courier-input.util';
+import {
+  courierSummary,
+  shipmentProofCode,
+} from '../../../../common/shipping/shipment-proof.util';
 
 @Injectable()
 export class AdminOrdersEscrowService {
@@ -77,6 +85,12 @@ export class AdminOrdersEscrowService {
           requiresVerification: true,
           exchangeOfferId: true,
           returnTrackingCode: true,
+          hubToBuyerTrackingCode: true,
+          hubToSellerTrackingCode: true,
+          hubToBuyerShipmentMethod: true,
+          hubToSellerShipmentMethod: true,
+          hubToBuyerCourierName: true,
+          hubToSellerCourierName: true,
           exchangeHubInspection: true,
           sellerEscrowReleasedAt: true,
           tradeReputationAt: true,
@@ -149,11 +163,29 @@ export class AdminOrdersEscrowService {
             'این تصمیم فقط برای سفارش‌های معاوضه قابل استفاده است',
           );
         }
-        const returnToBuyer = (dto.returnTrackingCodeToBuyer ?? '').trim();
-        const returnToSeller = (dto.returnTrackingCodeToSeller ?? '').trim();
+        const buyerCourier =
+          resolveShipmentMethod(dto.returnShipmentMethodToBuyer) === 'COURIER'
+            ? assertCourierFields({
+                courierName: dto.returnCourierNameToBuyer,
+                courierPhone: dto.returnCourierPhoneToBuyer,
+              })
+            : null;
+        const sellerCourier =
+          resolveShipmentMethod(dto.returnShipmentMethodToSeller) === 'COURIER'
+            ? assertCourierFields({
+                courierName: dto.returnCourierNameToSeller,
+                courierPhone: dto.returnCourierPhoneToSeller,
+              })
+            : null;
+        const returnToBuyer = buyerCourier
+          ? courierSummary(buyerCourier)
+          : (dto.returnTrackingCodeToBuyer ?? '').trim();
+        const returnToSeller = sellerCourier
+          ? courierSummary(sellerCourier)
+          : (dto.returnTrackingCodeToSeller ?? '').trim();
         if (returnToBuyer.length < 3 || returnToSeller.length < 3) {
           throw new BadRequestException(
-            'کد رهگیری بازگشت به هر دو طرف الزامی است',
+            'کد رهگیری یا اطلاعات پیک بازگشت به هر دو طرف الزامی است',
           );
         }
 
@@ -256,8 +288,14 @@ export class AdminOrdersEscrowService {
             ]
               .filter(Boolean)
               .join('\n'),
-            hubToBuyerTrackingCode: returnToBuyer,
-            hubToSellerTrackingCode: returnToSeller,
+            hubToBuyerTrackingCode: buyerCourier ? null : returnToBuyer,
+            hubToSellerTrackingCode: sellerCourier ? null : returnToSeller,
+            hubToBuyerShipmentMethod: buyerCourier ? 'COURIER' : 'POST',
+            hubToSellerShipmentMethod: sellerCourier ? 'COURIER' : 'POST',
+            hubToBuyerCourierName: buyerCourier?.courierName ?? null,
+            hubToBuyerCourierPhone: buyerCourier?.courierPhone ?? null,
+            hubToSellerCourierName: sellerCourier?.courierName ?? null,
+            hubToSellerCourierPhone: sellerCourier?.courierPhone ?? null,
             returnConfirmedAt: new Date(),
           },
         });
@@ -878,12 +916,28 @@ export class AdminOrdersEscrowService {
       if (
         action === AdminEscrowAction.REFUND_TO_BUYER &&
         order.status === OrderStatus.REJECTED_AT_HUB &&
-        !(dto.returnTrackingCode ?? '').trim()
+        !shipmentProofCode({
+          trackingCode: dto.returnTrackingCode,
+          shipmentMethod: dto.returnShipmentMethod,
+          courierName: dto.returnCourierName,
+        }) &&
+        !shipmentProofCode({
+          trackingCode: order.hubToSellerTrackingCode,
+          shipmentMethod: order.hubToSellerShipmentMethod,
+          courierName: order.hubToSellerCourierName,
+        })
       ) {
         throw new BadRequestException(
-          'در لغو پس از رد کارشناسی، کد رهگیری برگشت به فروشنده اجباری است',
+          'در لغو پس از رد کارشناسی، کد رهگیری یا اطلاعات پیک برگشت به فروشنده اجباری است',
         );
       }
+      const rejectReturnCourier =
+        resolveShipmentMethod(dto.returnShipmentMethod) === 'COURIER'
+          ? assertCourierFields({
+              courierName: dto.returnCourierName,
+              courierPhone: dto.returnCourierPhone,
+            })
+          : null;
 
       if (sellerRevenue > 0) {
         await this.walletService.clawbackSellerPayout(tx, {
@@ -950,13 +1004,29 @@ export class AdminOrdersEscrowService {
             order.status === OrderStatus.REJECTED_AT_HUB
               ? [
                   note ?? 'لغو پس از رد کارشناسی',
-                  `کد رهگیری برگشت به فروشنده: ${(dto.returnTrackingCode ?? '').trim()}`,
+                  rejectReturnCourier
+                    ? `برگشت با ${courierSummary(rejectReturnCourier)}`
+                    : `کد رهگیری برگشت به فروشنده: ${(dto.returnTrackingCode ?? order.hubToSellerTrackingCode ?? '').trim()}`,
                 ].join('\n')
               : (note ?? 'لغو دستی توسط ادمین'),
           returnTrackingCode:
             order.status === OrderStatus.REJECTED_AT_HUB
-              ? (dto.returnTrackingCode ?? '').trim()
+              ? rejectReturnCourier
+                ? null
+                : (dto.returnTrackingCode ?? order.hubToSellerTrackingCode ?? '').trim() ||
+                  order.returnTrackingCode
               : order.returnTrackingCode,
+          ...(order.status === OrderStatus.REJECTED_AT_HUB && rejectReturnCourier
+            ? {
+                returnShipmentMethod: 'COURIER' as const,
+                returnCourierName: rejectReturnCourier.courierName,
+                returnCourierPhone: rejectReturnCourier.courierPhone,
+                hubToSellerShipmentMethod: 'COURIER' as const,
+                hubToSellerCourierName: rejectReturnCourier.courierName,
+                hubToSellerCourierPhone: rejectReturnCourier.courierPhone,
+                hubToSellerTrackingCode: null,
+              }
+            : {}),
           returnShippedAt:
             order.status === OrderStatus.REJECTED_AT_HUB
               ? new Date()

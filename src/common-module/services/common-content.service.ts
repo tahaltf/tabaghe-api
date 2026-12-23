@@ -102,6 +102,8 @@ export class CommonContentService {
       'SUPPORT_PHONE',
       'SUPPORT_EMAIL',
       'PLATFORM_ADDRESS',
+      'PLATFORM_PROVINCE',
+      'PLATFORM_CITY',
       'PLATFORM_ADDRESSES',
       'PLATFORM_LATITUDE',
       'PLATFORM_LONGITUDE',
@@ -172,6 +174,8 @@ export class CommonContentService {
       label: string;
       address: string;
       postalCode: string;
+      province: string;
+      city: string;
     }> = [];
     try {
       const parsed = JSON.parse(map.PLATFORM_ADDRESSES || '[]');
@@ -188,6 +192,8 @@ export class CommonContentService {
               typeof x?.postalCode === 'string'
                 ? x.postalCode.replace(/[^\d]/g, '')
                 : '',
+            province: typeof x?.province === 'string' ? x.province.trim() : '',
+            city: typeof x?.city === 'string' ? x.city.trim() : '',
           }))
           .filter((x) => x.address);
       }

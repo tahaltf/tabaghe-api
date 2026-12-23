@@ -23,6 +23,8 @@ export class FilesService {
         return this.canAccessTicketAttachment(user.id, filename);
       case 'deposit-receipts':
         return this.canAccessDepositReceipt(user.id, filename);
+      case 'courier-photos':
+        return this.canAccessCourierPhoto(user.id, filename);
       default:
         return false;
     }
@@ -72,5 +74,36 @@ export class FilesService {
       const meta = tx.meta as { receiptImage?: string | null } | null;
       return meta?.receiptImage === needle || meta?.receiptImage?.endsWith(`/${filename}`);
     });
+  }
+
+  private async canAccessCourierPhoto(
+    userId: string,
+    filename: string,
+  ): Promise<boolean> {
+    const order = await this.prisma.order.findFirst({
+      where: {
+        OR: [
+          { courierPhoto: filename },
+          { buyerCourierPhoto: filename },
+          { hubToBuyerCourierPhoto: filename },
+          { hubToSellerCourierPhoto: filename },
+          { returnCourierPhoto: filename },
+        ],
+        AND: [{ OR: [{ buyerId: userId }, { sellerId: userId }] }],
+      },
+      select: { id: true },
+    });
+    if (order) return true;
+    const repair = await this.prisma.repairRequest.findFirst({
+      where: {
+        userId,
+        OR: [
+          { shippingCourierPhoto: filename },
+          { returnCourierPhoto: filename },
+        ],
+      },
+      select: { id: true },
+    });
+    return !!repair;
   }
 }

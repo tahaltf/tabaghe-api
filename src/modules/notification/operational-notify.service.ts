@@ -650,7 +650,11 @@ export class OperationalNotifyService {
     const noteSuffix = params.note?.trim()
       ? ` توضیح: ${params.note.trim()}`
       : '';
-    const trackingSuffix = tracking ? ` کد رهگیری: ${tracking}.` : '';
+    const trackingSuffix = tracking
+      ? tracking.includes('پیک')
+        ? ` ارسال با ${tracking}.`
+        : ` کد رهگیری: ${tracking}.`
+      : '';
     const phase = params.isReturn
       ? 'exchange_hub_return_outbound'
       : 'exchange_hub_outbound_shipped';
@@ -1387,12 +1391,21 @@ export class OperationalNotifyService {
       status: OrderStatus;
       trackingCode: string | null;
       sellerTrackingCode: string | null;
+      shipmentMethod?: string | null;
+      courierName?: string | null;
+      buyerShipmentMethod?: string | null;
+      buyerCourierName?: string | null;
     },
     shipperUserId: string,
   ): Promise<void> {
     const listingTitle = await this.listingTitle(order.listingId);
-    const sellerSent = Boolean(order.trackingCode);
-    const buyerSent = Boolean(order.sellerTrackingCode);
+    const sellerSent =
+      Boolean(order.trackingCode) ||
+      (order.shipmentMethod === 'COURIER' && Boolean(order.courierName));
+    const buyerSent =
+      Boolean(order.sellerTrackingCode) ||
+      (order.buyerShipmentMethod === 'COURIER' &&
+        Boolean(order.buyerCourierName));
     const peerUserId =
       shipperUserId === order.buyerId ? order.sellerId : order.buyerId;
     const shipperIsSeller = shipperUserId === order.sellerId;

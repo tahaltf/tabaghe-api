@@ -119,6 +119,7 @@ const USER_LIST_SELECT = {
   isVerified: true,
   isApproved: true,
   payoutOnShipment: true,
+  storeProfileEnabled: true,
   createdAt: true,
   lastLoginAt: true,
   avatar: true,
@@ -878,6 +879,28 @@ export class AdminUsersQueryService {
       where: { id: userId },
       data: { payoutOnShipment },
       select: { id: true, payoutOnShipment: true },
+    });
+  }
+
+  async setUserStoreProfile(
+    actor: AuthenticatedUser,
+    userId: string,
+    storeProfileEnabled: boolean,
+  ): Promise<{ id: string; storeProfileEnabled: boolean }> {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { id: true, role: true },
+    });
+    if (!user) throw new NotFoundException('کاربر یافت نشد');
+    this.assertCanManageTarget(actor, user.role);
+    if (user.role !== UserRole.USER) {
+      throw new BadRequestException('فقط کاربران عادی می‌توانند اطلاعات فروشگاه عمومی داشته باشند');
+    }
+
+    return this.prisma.user.update({
+      where: { id: userId },
+      data: { storeProfileEnabled },
+      select: { id: true, storeProfileEnabled: true },
     });
   }
 

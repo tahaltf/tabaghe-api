@@ -230,6 +230,10 @@ export class AdminOrdersInspectionService {
         tradeReputationAt: true,
         trackingCode: true,
         sellerTrackingCode: true,
+        shipmentMethod: true,
+        courierName: true,
+        buyerShipmentMethod: true,
+        buyerCourierName: true,
         packagingVideo: true,
         buyerPackagingVideo: true,
         listing: { select: { id: true, title: true } },
@@ -259,8 +263,14 @@ export class AdminOrdersInspectionService {
       );
     }
     if (
-      !existing.trackingCode?.trim() ||
-      !existing.sellerTrackingCode?.trim()
+      !(
+        existing.trackingCode?.trim() ||
+        (existing.shipmentMethod === 'COURIER' && existing.courierName)
+      ) ||
+      !(
+        existing.sellerTrackingCode?.trim() ||
+        (existing.buyerShipmentMethod === 'COURIER' && existing.buyerCourierName)
+      )
     ) {
       throw new BadRequestException(
         'تا زمانی که هر دو طرف مرسوله را به هاب ارسال نکرده‌اند، ثبت نتیجه کارشناسی مجاز نیست',
@@ -1093,8 +1103,13 @@ export class AdminOrdersInspectionService {
       throw new BadRequestException('کارشناسی این معامله قبلاً نهایی شده است');
     }
 
-    const listingShipped = Boolean(order.trackingCode?.trim());
-    const offerShipped = Boolean(order.sellerTrackingCode?.trim());
+    const listingShipped =
+      Boolean(order.trackingCode?.trim()) ||
+      (order.shipmentMethod === 'COURIER' && Boolean(order.courierName));
+    const offerShipped =
+      Boolean(order.sellerTrackingCode?.trim()) ||
+      (order.buyerShipmentMethod === 'COURIER' &&
+        Boolean(order.buyerCourierName));
     const offenderSideShipped =
       dto.side === 'LISTING' ? listingShipped : offerShipped;
     if (!offenderSideShipped) {

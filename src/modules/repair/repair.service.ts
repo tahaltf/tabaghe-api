@@ -25,6 +25,12 @@ import {
   SubmitRepairDto,
   RepairPayDto,
 } from './dto/repair.dto';
+import { ShipmentCityService } from '../orders/shipment-city.service';
+import {
+  assertCourierFields,
+  assertPostalTracking,
+  resolveShipmentMethod,
+} from '../../common/shipping/courier-input.util';
 
 const PROCESS_CWD_UPLOADS = join(process.cwd(), 'uploads');
 const USER_SHIPPING_NOTE_MARK = '[USER_SHIPPING_NOTE]';
@@ -40,6 +46,7 @@ export class RepairService {
     private readonly prisma: PrismaService,
     private readonly notifications: NotificationService,
     private readonly paymentsService: PaymentsService,
+    private readonly shipmentCity: ShipmentCityService,
   ) {}
 
   // ---------------------------------------------------------------------------
@@ -495,8 +502,14 @@ export class RepairService {
       USER_RETURN_PICKUP_TIME_MARK,
     );
 
+    const courierEligibility = await this.shipmentCity.repairCourierEligibility(
+      userId,
+      fresh,
+    );
+
     return {
       ...fresh,
+      courierEligibility,
       adminNote: this.stripTaggedNotes(fresh.adminNote),
       userShippingNote,
       adminReturnNote,
@@ -603,6 +616,7 @@ export class RepairService {
     repairId: string,
     dto: ShipRepairDto,
     video?: Express.Multer.File,
+    photo?: Express.Multer.File,
   ) {
     const repair = await this.ensureOwnership(userId, repairId);
 
@@ -614,11 +628,49 @@ export class RepairService {
       throw new BadRequestException('ویدیوی بسته‌بندی کالا الزامی است');
     }
 
+    const shipmentMethod = resolveShipmentMethod(dto.shipmentMethod);
+    let trackingCode: string | null = null;
+    let courierName: string | null = null;
+    let courierPhone: string | null = null;
+    let shippingProvince: string | null = null;
+    let shippingCity: string | null = null;
+    if (shipmentMethod === 'POST') {
+      trackingCode = assertPostalTracking(dto.trackingCode, false);
+    } else {
+      const courier = assertCourierFields(dto);
+      courierName = courier.courierName;
+      courierPhone = courier.courierPhone;
+      const eligibility = await this.shipmentCity.repairCourierEligibility(
+        userId,
+        repair,
+      );
+      const origin =
+        eligibility.originAddresses.find(
+          (item) => item.id === dto.originAddressId,
+        ) ??
+        (eligibility.originAddresses.length === 1
+          ? eligibility.originAddresses[0]
+          : null);
+      if (!origin) {
+        throw new BadRequestException(
+          'ارسال با پیک فقط وقتی استان و شهر مبدأ و هاب یکی باشد ممکن است',
+        );
+      }
+      shippingProvince = origin.province;
+      shippingCity = origin.city;
+    }
+
     const updated = await this.prisma.repairRequest.update({
       where: { id: repairId },
       data: {
-        shippingTrackingCode: dto.trackingCode,
+        shippingTrackingCode: trackingCode,
         shippingVideo: video.filename,
+        shippingMethod: shipmentMethod,
+        shippingCourierName: courierName,
+        shippingCourierPhone: courierPhone,
+        shippingCourierPhoto: photo?.filename ?? null,
+        shippingProvince,
+        shippingCity,
         adminNote: this.appendTaggedNote(
           repair.adminNote,
           USER_SHIPPING_NOTE_MARK,
@@ -636,7 +688,7 @@ export class RepairService {
       {
         repairId,
         status: updated.status,
-        shippingTrackingCode: dto.trackingCode,
+        shippingTrackingCode: trackingCode,
       },
     );
 

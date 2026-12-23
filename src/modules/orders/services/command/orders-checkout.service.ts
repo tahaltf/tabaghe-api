@@ -203,6 +203,15 @@ export class OrdersCheckoutService {
       const hubAddress = addressSetting
         ? addressSetting.value
         : 'تهران، دفتر مرکزی پردازش و کارشناسی طبقه';
+      const hubCitySettings = await tx.systemSetting.findMany({
+        where: { key: { in: ['PLATFORM_PROVINCE', 'PLATFORM_CITY'] } },
+        select: { key: true, value: true },
+      });
+      const hubCityMap = Object.fromEntries(
+        hubCitySettings.map((row) => [row.key, row.value]),
+      );
+      const hubProvince = hubCityMap.PLATFORM_PROVINCE?.trim() || null;
+      const hubCity = hubCityMap.PLATFORM_CITY?.trim() || null;
       const shippingFee = shippingSetting
         ? Number(shippingSetting.value)
         : 50000;
@@ -348,6 +357,8 @@ export class OrdersCheckoutService {
         let currentAddressStr = null;
         let currentPhone = null;
         let currentPostal = null;
+        let currentProvince = null;
+        let currentCity = null;
         if (addressId) {
           const fetchedAddress = await tx.address.findUnique({
             where: { id: addressId },
@@ -356,6 +367,8 @@ export class OrdersCheckoutService {
             currentAddressStr = `${fetchedAddress.province}، ${fetchedAddress.city}، ${fetchedAddress.fullAddress}`;
             currentPhone = fetchedAddress.phone;
             currentPostal = fetchedAddress.postalCode;
+            currentProvince = fetchedAddress.province;
+            currentCity = fetchedAddress.city;
           }
         }
 
@@ -399,6 +412,8 @@ export class OrdersCheckoutService {
             updateData.shippingAddress = currentAddressStr;
             updateData.shippingPhone = currentPhone;
             updateData.shippingPostalCode = currentPostal;
+            updateData.shippingProvince = currentProvince;
+            updateData.shippingCity = currentCity;
           } else {
             if (
               existingExchangeOrder.sellerShippingAddress &&
@@ -411,6 +426,8 @@ export class OrdersCheckoutService {
             updateData.sellerShippingAddress = currentAddressStr;
             updateData.sellerShippingPhone = currentPhone;
             updateData.sellerShippingPostalCode = currentPostal;
+            updateData.sellerShippingProvince = currentProvince;
+            updateData.sellerShippingCity = currentCity;
           }
 
           // در کیف پول، مبلغ همین لحظه واقعاً پرداخت می‌شود؛ در درگاه بعد از callback.
@@ -544,6 +561,8 @@ export class OrdersCheckoutService {
             requiresVerification: true,
             verificationFee: verificationFee,
             platformAddress: hubAddress,
+            platformProvince: hubProvince,
+            platformCity: hubCity,
 
             platformFee: platformCommission, // 👈 کارمزد درست و حسابی شما!
             sellerRevenue: sellerRev,
@@ -554,10 +573,14 @@ export class OrdersCheckoutService {
             orderPayload.shippingAddress = currentAddressStr;
             orderPayload.shippingPhone = currentPhone;
             orderPayload.shippingPostalCode = currentPostal;
+            orderPayload.shippingProvince = currentProvince;
+            orderPayload.shippingCity = currentCity;
           } else {
             orderPayload.sellerShippingAddress = currentAddressStr;
             orderPayload.sellerShippingPhone = currentPhone;
             orderPayload.sellerShippingPostalCode = currentPostal;
+            orderPayload.sellerShippingProvince = currentProvince;
+            orderPayload.sellerShippingCity = currentCity;
           }
 
           const createdOrder = await tx.order.create({ data: orderPayload });
@@ -1098,6 +1121,8 @@ export class OrdersCheckoutService {
         ),
         verificationFee: verificationFee,
         platformAddress: platformAddress,
+        platformProvince: platformAddress ? hubProvince : null,
+        platformCity: platformAddress ? hubCity : null,
       };
 
       if (finalExchangeId) orderPayload.exchangeOfferId = finalExchangeId;
@@ -1122,6 +1147,8 @@ export class OrdersCheckoutService {
           orderPayload.shippingAddress = `${fetchedAddress.province}، ${fetchedAddress.city}، ${fetchedAddress.fullAddress}`;
           orderPayload.shippingPhone = fetchedAddress.phone;
           orderPayload.shippingPostalCode = fetchedAddress.postalCode;
+          orderPayload.shippingProvince = fetchedAddress.province;
+          orderPayload.shippingCity = fetchedAddress.city;
         }
       }
 

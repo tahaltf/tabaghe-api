@@ -1,4 +1,5 @@
 import {
+  IsArray,
   IsBoolean,
   IsDateString,
   IsOptional,
@@ -32,4 +33,18 @@ export class UpdateSettingsDto {
   @IsOptional()
   @IsDateString()
   birthDate?: string | null;
+
+  @IsOptional() @IsString() @MaxLength(20) storePhone?: string;
+  @IsOptional() @IsString() @MaxLength(240) storeAddress?: string;
+  @IsOptional() @IsString() @MaxLength(200) storeInstagram?: string;
+  @IsOptional() @IsString() @MaxLength(200) storeTelegram?: string;
+  @IsOptional() @IsString() @MaxLength(200) storeBale?: string;
+  @IsOptional() @IsString() @MaxLength(200) storeEitaa?: string;
+  @IsOptional() @IsString() @MaxLength(200) storeWebsite?: string;
+  @IsOptional() @IsArray() storeSocialLinks?: Array<{
+    kind?: string;
+    label?: string;
+    value?: string;
+    url?: string;
+  }>;
 }

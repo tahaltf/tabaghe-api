@@ -16,6 +16,7 @@ import { QuotaService } from '../../../quota/quota.service';
 import { ListingCommandService } from '../../../listing/services/listing-command.service';
 import { OrdersSettingsService } from '../../orders-settings.service';
 import { CouponsService } from '../../../coupons/coupons.service';
+import { CurrencyService } from '../../../currency/currency.service';
 import { OrdersCheckoutService } from './orders-checkout.service';
 
 describe('OrdersCheckoutService multi-stock', () => {
@@ -48,6 +49,7 @@ describe('OrdersCheckoutService multi-stock', () => {
       systemSetting: {
         findUnique: jest.fn().mockResolvedValue(null),
         findFirst: jest.fn().mockResolvedValue(null),
+        findMany: jest.fn().mockResolvedValue([]),
       },
       listing: {
         findUnique: jest.fn().mockImplementation(({ select }: { select?: Record<string, unknown> }) => {
@@ -111,6 +113,13 @@ describe('OrdersCheckoutService multi-stock', () => {
           },
         },
         { provide: CouponsService, useValue: {} },
+        {
+          provide: CurrencyService,
+          useValue: {
+            getEffectiveRate: jest.fn().mockResolvedValue(1),
+            applyRate: jest.fn((amount: number) => amount),
+          },
+        },
       ],
     }).compile();
 

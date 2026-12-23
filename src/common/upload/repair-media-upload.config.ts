@@ -77,5 +77,46 @@ export const repairShipVideoMulterOptions: MulterOptions = {
   limits: { fileSize: 80 * 1024 * 1024 },
 };
 
+const COURIER_PHOTO_PATH = './uploads/courier-photos';
+const COURIER_PHOTO_MIME = /\/(jpg|jpeg|png|webp)$/;
+
+export const repairShipmentMulterOptions: MulterOptions = {
+  storage: diskStorage({
+    destination: (_req, file, cb) => {
+      const dir = file.fieldname === 'photo' ? COURIER_PHOTO_PATH : VIDEO_PATH;
+      ensure(dir);
+      cb(null, dir);
+    },
+    filename: (_req, file, cb) => {
+      const prefix = file.fieldname === 'photo' ? 'courier' : 'repair-ship';
+      cb(null, `${prefix}-${randomUUID()}${extname(file.originalname)}`);
+    },
+  }),
+  fileFilter: (_req, file, cb) => {
+    if (file.fieldname === 'photo') {
+      if (!COURIER_PHOTO_MIME.test(file.mimetype)) {
+        return cb(
+          new BadRequestException(
+            'فقط فایل‌های تصویری jpg، png یا webp مجازند؛ حداکثر حجم ۵ مگابایت.',
+          ),
+          false,
+        );
+      }
+      cb(null, true);
+      return;
+    }
+    if (!VIDEO_MIME.test(file.mimetype)) {
+      return cb(
+        new BadRequestException(
+          'فقط فایل‌های ویدیویی مجازند؛ حداکثر حجم ۸۰ مگابایت.',
+        ),
+        false,
+      );
+    }
+    cb(null, true);
+  },
+  limits: { fileSize: 80 * 1024 * 1024 },
+};
+
 export const REPAIR_IMAGE_SUBDIR = 'repairs/images';
 export const REPAIR_VIDEO_SUBDIR = 'repairs/videos';

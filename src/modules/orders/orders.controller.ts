@@ -10,11 +10,18 @@
   Req,
   Res,
   UploadedFile,
+  UploadedFiles,
   UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
-import { FileInterceptor } from '@nestjs/platform-express';
+import {
+  FileFieldsInterceptor,
+  FileInterceptor,
+} from '@nestjs/platform-express';
+import { orderShipmentMulterOptions } from '../../common/upload/order-shipment-upload.config';
+import { validateUploadedFileSignature } from '../../common/upload/validate-uploaded-file.util';
+import { COURIER_PHOTO_MAX_BYTES } from '../../common/upload/order-shipment-upload.config';
 
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { orderShippingVideoMulterOptions } from '../../common/upload/order-shipping-video-upload.config';
@@ -101,43 +108,72 @@ export class OrdersController {
   }
 
   @Patch(':id/shipping')
-  @UseInterceptors(FileInterceptor('video', orderShippingVideoMulterOptions))
+  @UseInterceptors(
+    FileFieldsInterceptor(
+      [
+        { name: 'video', maxCount: 1 },
+        { name: 'photo', maxCount: 1 },
+      ],
+      orderShipmentMulterOptions,
+    ),
+  )
   updateTrackingCode(
     @CurrentUser() user: AuthenticatedUser,
     @Param('id') id: string,
     @Req() req: Request,
-    @UploadedFile() video?: Express.Multer.File,
+    @UploadedFiles()
+    files?: { video?: Express.Multer.File[]; photo?: Express.Multer.File[] },
   ) {
-    const trackingCode = readMultipartTextField(req, 'trackingCode');
-    if (!trackingCode) {
-      throw new BadRequestException('لطفا کد رهگیری را وارد کنید');
+    const photo = files?.photo?.[0];
+    if (photo) {
+      if (photo.size > COURIER_PHOTO_MAX_BYTES) {
+        throw new BadRequestException('حجم عکس پیک نباید بیشتر از ۵ مگابایت باشد');
+      }
+      validateUploadedFileSignature(photo, ['jpeg', 'png', 'webp'], 'عکس پیک');
     }
-    return this.commandService.updateTrackingCode(
-      user.id,
-      id,
-      trackingCode,
-      video?.filename,
-    );
+    return this.commandService.updateTrackingCode(user.id, id, {
+      trackingCode: readMultipartTextField(req, 'trackingCode'),
+      shipmentMethod: readMultipartTextField(req, 'shipmentMethod'),
+      courierName: readMultipartTextField(req, 'courierName'),
+      courierPhone: readMultipartTextField(req, 'courierPhone'),
+      originAddressId: readMultipartTextField(req, 'originAddressId'),
+      courierPhoto: photo?.filename,
+      videoPath: files?.video?.[0]?.filename,
+    });
   }
 
   @Patch(':id/return-shipping')
-  @UseInterceptors(FileInterceptor('video', orderShippingVideoMulterOptions))
+  @UseInterceptors(
+    FileFieldsInterceptor(
+      [
+        { name: 'video', maxCount: 1 },
+        { name: 'photo', maxCount: 1 },
+      ],
+      orderShipmentMulterOptions,
+    ),
+  )
   submitReturnTrackingCode(
     @CurrentUser() user: AuthenticatedUser,
     @Param('id') id: string,
     @Req() req: Request,
-    @UploadedFile() video?: Express.Multer.File,
+    @UploadedFiles()
+    files?: { video?: Express.Multer.File[]; photo?: Express.Multer.File[] },
   ) {
-    const trackingCode = readMultipartTextField(req, 'trackingCode');
-    if (!trackingCode) {
-      throw new BadRequestException('لطفا کد رهگیری را وارد کنید');
+    const photo = files?.photo?.[0];
+    if (photo) {
+      if (photo.size > COURIER_PHOTO_MAX_BYTES) {
+        throw new BadRequestException('حجم عکس پیک نباید بیشتر از ۵ مگابایت باشد');
+      }
+      validateUploadedFileSignature(photo, ['jpeg', 'png', 'webp'], 'عکس پیک');
     }
-    return this.commandService.submitReturnTrackingCode(
-      user.id,
-      id,
-      trackingCode,
-      video?.filename,
-    );
+    return this.commandService.submitReturnTrackingCode(user.id, id, {
+      trackingCode: readMultipartTextField(req, 'trackingCode'),
+      shipmentMethod: readMultipartTextField(req, 'shipmentMethod'),
+      courierName: readMultipartTextField(req, 'courierName'),
+      courierPhone: readMultipartTextField(req, 'courierPhone'),
+      courierPhoto: photo?.filename,
+      videoPath: files?.video?.[0]?.filename,
+    });
   }
 
   @Patch(':id/confirm-return-receipt')

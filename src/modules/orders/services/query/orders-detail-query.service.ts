@@ -17,6 +17,7 @@ import { OrdersSchedulerService } from '../scheduler/orders-scheduler.service';
 import { OrdersCompletionService } from '../command/orders-completion.service';
 import { ORDER_DETAIL_INCLUDE } from './order-detail.include';
 import { OrdersResponseEnrichmentService } from './orders-response-enrichment.service';
+import { ShipmentCityService } from '../../shipment-city.service';
 import { isHubOutboundShipmentNotificationMeta } from '../../../../common/order/hub-shipment-note.util';
 
 const DEFAULT_SELLER_RETURN_CONFIRM_DEADLINE_MINUTES = 72 * 60;
@@ -30,6 +31,7 @@ export class OrdersDetailQueryService {
     private readonly enrichment: OrdersResponseEnrichmentService,
     private readonly scheduler: OrdersSchedulerService,
     private readonly completion: OrdersCompletionService,
+    private readonly shipmentCity: ShipmentCityService,
   ) {}
 
   async getOrderById(userId: string, orderId: string) {
@@ -326,22 +328,38 @@ export class OrdersDetailQueryService {
         phone: '021-00000000',
       };
       maskedOrder.isMaskedForVerification = true;
+      maskedOrder.courierEligibility =
+        await this.shipmentCity.eligibilityForOrder({
+          ...order,
+          requiresVerification:
+            order.requiresVerification ||
+            order.listing?.sellerRequiresVerification,
+        });
       return this.enrichment.attachBuyerConfirmDeadline(
         maskedOrder as typeof order,
       );
     }
+
+    const courierEligibility = await this.shipmentCity.eligibilityForOrder({
+      ...order,
+      requiresVerification:
+        order.requiresVerification ||
+        order.listing?.sellerRequiresVerification,
+    });
 
     if (isBuyerView) {
       const cloned: Record<string, unknown> = { ...order };
       cloned.platformFee = undefined;
       cloned.sellerRevenue = undefined;
       cloned.sellerShippingCost = undefined;
+      cloned.courierEligibility = courierEligibility;
       return this.enrichment.attachBuyerConfirmDeadline(
         cloned as typeof order,
       );
     }
 
-    return this.enrichment.attachBuyerConfirmDeadline(order);
+    const enriched = await this.enrichment.attachBuyerConfirmDeadline(order);
+    return { ...enriched, courierEligibility };
   }
 
   private async ensureReturnConfirmDeadline(orderId: string): Promise<void> {

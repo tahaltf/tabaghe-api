@@ -37,6 +37,10 @@ export class ExchangeOrderNotifyService {
       status: OrderStatus;
       trackingCode: string | null;
       sellerTrackingCode: string | null;
+      shipmentMethod?: string | null;
+      courierName?: string | null;
+      buyerShipmentMethod?: string | null;
+      buyerCourierName?: string | null;
     },
     shipperUserId: string,
   ): Promise<void> {

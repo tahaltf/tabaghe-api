@@ -18,6 +18,13 @@ import {
 } from '../dto/admin-repair.dto';
 import { NotificationService } from '../../notification/notification.service';
 import { normalizePickupSlotsInput } from '../../../shared/utils/pickup-datetime.util';
+import { ShipmentCityService } from '../../orders/shipment-city.service';
+import {
+  assertCourierFields,
+  assertPostalTracking,
+  resolveShipmentMethod,
+} from '../../../common/shipping/courier-input.util';
+import { courierSummary } from '../../../common/shipping/shipment-proof.util';
 
 const REPAIR_INCLUDE = {
   user: { select: { id: true, phone: true, firstName: true, lastName: true, displayName: true } },
@@ -75,6 +82,7 @@ export class AdminRepairsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly notifications: NotificationService,
+    private readonly shipmentCity: ShipmentCityService,
   ) {}
 
   private appendTaggedNote(
@@ -171,8 +179,13 @@ export class AdminRepairsService {
       include: REPAIR_INCLUDE,
     });
     if (!repair) throw new NotFoundException('درخواست تعمیر یافت نشد');
+    const courierEligibility = await this.shipmentCity.repairCourierEligibility(
+      repair.userId,
+      repair,
+    );
     return {
       ...repair,
+      courierEligibility,
       adminNote: this.stripTaggedNotes(repair.adminNote),
       userShippingNote: this.extractTaggedNote(
         repair.adminNote,
@@ -338,11 +351,40 @@ export class AdminRepairsService {
     id: string,
     dto: AdminShipBackDto,
     video?: Express.Multer.File,
+    photo?: Express.Multer.File,
   ): Promise<AdminRepairItem> {
     const returnMethod =
       dto.returnMethod === 'IN_PERSON' ? 'IN_PERSON' : 'SHIP';
-    if (returnMethod === 'SHIP' && !(dto.trackingCode ?? '').trim()) {
-      throw new BadRequestException('کد رهگیری برای ارسال پستی الزامی است');
+    const shipmentMethod = resolveShipmentMethod(dto.shipmentMethod);
+    let trackingCode: string | null = null;
+    let courierName: string | null = null;
+    let courierPhone: string | null = null;
+    if (returnMethod === 'SHIP' && shipmentMethod === 'POST') {
+      trackingCode = assertPostalTracking(dto.trackingCode, false);
+    }
+    if (returnMethod === 'SHIP' && shipmentMethod === 'COURIER') {
+      const courier = assertCourierFields(dto);
+      courierName = courier.courierName;
+      courierPhone = courier.courierPhone;
+      const repairForCity = await this.prisma.repairRequest.findUnique({
+        where: { id },
+        select: {
+          userId: true,
+          availableSlots: true,
+          shippingProvince: true,
+          shippingCity: true,
+        },
+      });
+      if (!repairForCity) throw new NotFoundException('درخواست تعمیر یافت نشد');
+      const eligibility = await this.shipmentCity.repairCourierEligibility(
+        repairForCity.userId,
+        repairForCity,
+      );
+      if (!eligibility.hubToUser) {
+        throw new BadRequestException(
+          'ارسال با پیک فقط وقتی استان و شهر هاب و گیرنده یکی باشد ممکن است',
+        );
+      }
     }
 
     let pickupTime: string | null = null;
@@ -375,9 +417,15 @@ export class AdminRepairsService {
       next: RepairRequestStatus.SHIPPED_BACK,
       extra: {
         returnTrackingCode:
-          returnMethod === 'IN_PERSON'
-            ? 'IN_PERSON_PICKUP'
-            : dto.trackingCode!.trim(),
+          returnMethod === 'IN_PERSON' ? 'IN_PERSON_PICKUP' : trackingCode,
+        returnShipmentMethod:
+          returnMethod === 'IN_PERSON' ? null : shipmentMethod,
+        returnCourierName: courierName,
+        returnCourierPhone: courierPhone,
+        returnCourierPhoto:
+          returnMethod === 'SHIP' && shipmentMethod === 'COURIER'
+            ? (photo?.filename ?? null)
+            : null,
         returnVideo: returnMethod === 'IN_PERSON' ? null : video?.filename,
         returnConfirmDeadline,
         adminNote: this.appendTaggedNote(
@@ -405,7 +453,9 @@ export class AdminRepairsService {
           ? pickupSlots.length > 1
             ? 'زمان‌های تحویل حضوری کالای شما ثبت شد. لطفاً یکی را انتخاب کنید.'
             : 'زمان تحویل حضوری کالای شما ثبت شد. پس از دریافت، تایید دریافت را بزنید.'
-          : `کالای شما با کد رهگیری ${dto.trackingCode} ارسال شد. پس از دریافت، تایید دریافت را بزنید.`,
+          : shipmentMethod === 'COURIER'
+            ? `کالای شما با ${courierSummary({ courierName, courierPhone })} ارسال شد. پس از دریافت، تایید دریافت را بزنید.`
+            : `کالای شما با کد رهگیری ${trackingCode} ارسال شد. پس از دریافت، تایید دریافت را بزنید.`,
     });
   }
 

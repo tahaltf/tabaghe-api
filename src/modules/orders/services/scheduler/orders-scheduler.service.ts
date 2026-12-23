@@ -719,6 +719,10 @@ export class OrdersSchedulerService {
     shippingDeadline: Date | null;
     trackingCode: string | null;
     sellerTrackingCode: string | null;
+    shipmentMethod?: string | null;
+    courierName?: string | null;
+    buyerShipmentMethod?: string | null;
+    buyerCourierName?: string | null;
     updatedAt: Date;
     createdAt: Date;
   }): Promise<boolean> {
@@ -737,14 +741,22 @@ export class OrdersSchedulerService {
     if (deadline.getTime() > Date.now()) return false;
 
     if (order.type === OrderType.EXCHANGE) {
-      const sellerSent = Boolean(order.trackingCode);
-      const buyerSent = Boolean(order.sellerTrackingCode);
+      const sellerSent =
+        Boolean(order.trackingCode) ||
+        (order.shipmentMethod === 'COURIER' && Boolean(order.courierName));
+      const buyerSent =
+        Boolean(order.sellerTrackingCode) ||
+        (order.buyerShipmentMethod === 'COURIER' &&
+          Boolean(order.buyerCourierName));
       if (sellerSent && buyerSent) return false;
       if (!sellerSent && !buyerSent) return awaitingInitialShip;
       return exchangePeerShipWait || awaitingInitialShip;
     }
 
-    return !order.trackingCode;
+    return !(
+      order.trackingCode ||
+      (order.shipmentMethod === 'COURIER' && order.courierName)
+    );
   }
 
   private async findOrdersWithExpiredShippingDeadline() {
@@ -762,12 +774,20 @@ export class OrdersSchedulerService {
             shippingDeadline: { lte: now },
             OR: [
               {
-                trackingCode: { not: null },
+                OR: [
+                  { trackingCode: { not: null } },
+                  { shipmentMethod: 'COURIER' },
+                ],
                 sellerTrackingCode: null,
+                NOT: { buyerShipmentMethod: 'COURIER' },
               },
               {
+                OR: [
+                  { sellerTrackingCode: { not: null } },
+                  { buyerShipmentMethod: 'COURIER' },
+                ],
                 trackingCode: null,
-                sellerTrackingCode: { not: null },
+                NOT: { shipmentMethod: 'COURIER' },
               },
             ],
           },
@@ -872,9 +892,14 @@ export class OrdersSchedulerService {
       return null;
     }
 
-    const sellerSent = Boolean(order.trackingCode);
+    const sellerSent =
+      Boolean(order.trackingCode) ||
+      (order.shipmentMethod === 'COURIER' && Boolean(order.courierName));
     const buyerSentForExchange =
-      order.type === OrderType.EXCHANGE && Boolean(order.sellerTrackingCode);
+      order.type === OrderType.EXCHANGE &&
+      (Boolean(order.sellerTrackingCode) ||
+        (order.buyerShipmentMethod === 'COURIER' &&
+          Boolean(order.buyerCourierName)));
     const exchangeOnlyOneSent =
       order.type === OrderType.EXCHANGE && sellerSent !== buyerSentForExchange;
     const exchangeShipDeadlineLabel =
@@ -1600,14 +1625,22 @@ export class OrdersSchedulerService {
     const fallback = order.buyerConfirmDeadline;
 
     const buyerDue = isExchangeLegConfirmDeadlineExpired({
-      hubTrackingCode: order.hubToBuyerTrackingCode,
+      hubTrackingCode:
+        order.hubToBuyerShipmentMethod === 'COURIER' &&
+        order.hubToBuyerCourierName
+          ? 'COURIER'
+          : order.hubToBuyerTrackingCode,
       alreadyConfirmed: Boolean(order.buyerConfirmedDelivery),
       inspection,
       leg: 'BUYER',
       fallbackDeadline: fallback,
     });
     const sellerDue = isExchangeLegConfirmDeadlineExpired({
-      hubTrackingCode: order.hubToSellerTrackingCode,
+      hubTrackingCode:
+        order.hubToSellerShipmentMethod === 'COURIER' &&
+        order.hubToSellerCourierName
+          ? 'COURIER'
+          : order.hubToSellerTrackingCode,
       alreadyConfirmed: Boolean(order.sellerConfirmedDelivery),
       inspection,
       leg: 'SELLER',
@@ -1633,9 +1666,19 @@ export class OrdersSchedulerService {
       where: {
         type: OrderType.EXCHANGE,
         status: OrderStatus.CANCELLED,
-        hubToBuyerTrackingCode: { not: null },
-        hubToSellerTrackingCode: { not: null },
         AND: [
+          {
+            OR: [
+              { hubToBuyerTrackingCode: { not: null } },
+              { hubToBuyerShipmentMethod: 'COURIER' },
+            ],
+          },
+          {
+            OR: [
+              { hubToSellerTrackingCode: { not: null } },
+              { hubToSellerShipmentMethod: 'COURIER' },
+            ],
+          },
           {
             exchangeHubInspection: {
               path: ['resolution'],

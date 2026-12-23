@@ -396,7 +396,10 @@ export class DeadlineReminderService {
         this.remainingUntilDeadline(deadline, now);
       const listingTitle = order.listing?.title ?? 'معاوضه';
 
-      if (!order.trackingCode) {
+      if (
+        !order.trackingCode &&
+        !(order.shipmentMethod === 'COURIER' && order.courierName)
+      ) {
         await this.sendDeadlineReminder({
           userId: order.sellerId,
           action: 'exchange_shipment',
@@ -411,7 +414,10 @@ export class DeadlineReminderService {
         });
       }
 
-      if (!order.sellerTrackingCode) {
+      if (
+        !order.sellerTrackingCode &&
+        !(order.buyerShipmentMethod === 'COURIER' && order.buyerCourierName)
+      ) {
         await this.sendDeadlineReminder({
           userId: order.buyerId,
           action: 'exchange_shipment',
@@ -436,7 +442,10 @@ export class DeadlineReminderService {
         type: { in: [OrderType.DIRECT, OrderType.AUCTION] },
         status: { in: AWAITING_SHIPMENT_STATUSES },
         shippingDeadline: { not: null },
-        trackingCode: null,
+        OR: [
+          { trackingCode: null, shipmentMethod: { not: 'COURIER' } },
+          { trackingCode: null, shipmentMethod: null },
+        ],
       },
       include: {
         listing: { select: { id: true, title: true } },

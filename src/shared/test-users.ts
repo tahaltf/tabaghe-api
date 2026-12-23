@@ -47,8 +47,12 @@ export const TEST_USER_SEEDS: TestUserSeed[] = [
 /** شماره GODADMIN که در بوت‌استرپ ساخته می‌شود */
 export const GODADMIN_PHONE = '09190949469';
 
+/** فروشندهٔ نمونه با نمایش اطلاعات فروشگاه غیرفعال؛ فقط برای ورود تست محلی */
+export const DISABLED_STORE_SELLER_PHONE = '09190000004';
+
 export const ALL_TEST_OTP_PHONES = [
   GODADMIN_PHONE,
+  DISABLED_STORE_SELLER_PHONE,
   ...TEST_USER_SEEDS.map((u) => u.phone),
 ] as const;
 

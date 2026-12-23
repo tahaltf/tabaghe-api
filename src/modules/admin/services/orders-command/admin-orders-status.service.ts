@@ -36,6 +36,8 @@ import {
 } from '../../../../common/order/unpaid-order.util';
 import { OrdersEarlyEscrowService } from '../../../orders/services/command/orders-early-escrow.service';
 import { SELLER_ESCROW_RELEASE_REASON } from '../../../orders/seller-escrow-release.constants';
+import { assertCourierFields } from '../../../../common/shipping/courier-input.util';
+import { shipmentProofCode } from '../../../../common/shipping/shipment-proof.util';
 
 @Injectable()
 export class AdminOrdersStatusService {
@@ -115,6 +117,11 @@ export class AdminOrdersStatusService {
     status: OrderStatus,
     note?: string,
     rejectedReturnTrackingCode?: string,
+    rejectedReturnCourier?: {
+      shipmentMethod?: 'POST' | 'COURIER';
+      courierName?: string;
+      courierPhone?: string;
+    },
   ) {
     const existing = await this.prisma.order.findUnique({
       where: { id },
@@ -129,6 +136,10 @@ export class AdminOrdersStatusService {
         sellerRevenue: true,
         sellerEscrowReleasedAt: true,
         returnTrackingCode: true,
+        hubToSellerTrackingCode: true,
+        hubToSellerShipmentMethod: true,
+        hubToSellerCourierName: true,
+        hubToSellerCourierPhone: true,
         trackingCode: true,
         sellerTrackingCode: true,
         packagingVideo: true,
@@ -285,14 +296,25 @@ export class AdminOrdersStatusService {
 
     if (status === OrderStatus.CANCELLED) {
       const normalizedNote = note?.trim();
-      const normalizedReturnTrackingCode = rejectedReturnTrackingCode?.trim();
+      const returnCourier =
+        rejectedReturnCourier?.shipmentMethod === 'COURIER'
+          ? assertCourierFields(rejectedReturnCourier)
+          : null;
+      const existingHubReturnProof = shipmentProofCode({
+        trackingCode: existing.hubToSellerTrackingCode,
+        shipmentMethod: existing.hubToSellerShipmentMethod,
+        courierName: existing.hubToSellerCourierName,
+      });
+      const normalizedReturnTrackingCode =
+        rejectedReturnTrackingCode?.trim() ||
+        (returnCourier ? 'COURIER' : existingHubReturnProof ?? undefined);
       if (
         existing.status === OrderStatus.REJECTED_AT_HUB &&
         (!normalizedReturnTrackingCode ||
           normalizedReturnTrackingCode.length < 3)
       ) {
         throw new BadRequestException(
-          'برای لغو پس از رد کارشناسی، کد رهگیری برگشت به فروشنده اجباری است',
+          'برای لغو پس از رد کارشناسی، کد رهگیری یا اطلاعات پیک برگشت به فروشنده اجباری است',
         );
       }
 
@@ -366,8 +388,21 @@ export class AdminOrdersStatusService {
             cancelReason: normalizedNote ?? 'لغو دستی سفارش توسط ادمین',
             returnTrackingCode:
               existing.status === OrderStatus.REJECTED_AT_HUB
-                ? normalizedReturnTrackingCode
+                ? returnCourier
+                  ? null
+                  : normalizedReturnTrackingCode
                 : existing.returnTrackingCode,
+            ...(existing.status === OrderStatus.REJECTED_AT_HUB && returnCourier
+              ? {
+                  returnShipmentMethod: 'COURIER' as const,
+                  returnCourierName: returnCourier.courierName,
+                  returnCourierPhone: returnCourier.courierPhone,
+                  hubToSellerShipmentMethod: 'COURIER' as const,
+                  hubToSellerCourierName: returnCourier.courierName,
+                  hubToSellerCourierPhone: returnCourier.courierPhone,
+                  hubToSellerTrackingCode: null,
+                }
+              : {}),
             returnShippedAt:
               existing.status === OrderStatus.REJECTED_AT_HUB
                 ? new Date()

@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Get,
@@ -6,10 +7,11 @@ import {
   Patch,
   Query,
   UploadedFile,
+  UploadedFiles,
   UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
-import { FileInterceptor } from '@nestjs/platform-express';
+import { FileFieldsInterceptor } from '@nestjs/platform-express';
 import { UserRole } from '@prisma/client';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../../auth/guards/roles.guard';
@@ -24,7 +26,8 @@ import {
   AdminSetResultDto,
   AdminShipBackDto,
 } from '../dto/admin-repair.dto';
-import { repairShipVideoMulterOptions } from '../../../common/upload/repair-media-upload.config';
+import { repairShipmentMulterOptions } from '../../../common/upload/repair-media-upload.config';
+import { validateUploadedFileSignature } from '../../../common/upload/validate-uploaded-file.util';
 import { Throttle } from '@nestjs/throttler';
 
 @Controller('admin/repair-requests')
@@ -91,13 +94,29 @@ export class AdminRepairsController {
   @Patch(':id/ship-back')
   @RequirePermission('repairs.update')
   @Throttle({ default: { limit: 30, ttl: 60_000 } })
-  @UseInterceptors(FileInterceptor('video', repairShipVideoMulterOptions))
+  @UseInterceptors(
+    FileFieldsInterceptor(
+      [
+        { name: 'video', maxCount: 1 },
+        { name: 'photo', maxCount: 1 },
+      ],
+      repairShipmentMulterOptions,
+    ),
+  )
   shipBack(
     @Param('id') id: string,
     @Body() dto: AdminShipBackDto,
-    @UploadedFile() video?: Express.Multer.File,
+    @UploadedFiles()
+    files?: { video?: Express.Multer.File[]; photo?: Express.Multer.File[] },
   ) {
-    return this.service.shipBack(id, dto, video);
+    const photo = files?.photo?.[0];
+    if (photo) {
+      if (photo.size > 5 * 1024 * 1024) {
+        throw new BadRequestException('حجم عکس پیک نباید بیشتر از ۵ مگابایت باشد');
+      }
+      validateUploadedFileSignature(photo, ['jpeg', 'png', 'webp'], 'عکس پیک');
+    }
+    return this.service.shipBack(id, dto, files?.video?.[0], photo);
   }
 
   @Patch(':id/cancel')

@@ -97,9 +97,22 @@ export class AdminShipBackDto {
 
   @IsOptional()
   @IsString()
-  @MinLength(3)
   @MaxLength(60)
   trackingCode?: string;
+
+  @IsOptional()
+  @IsString()
+  shipmentMethod?: 'POST' | 'COURIER';
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  courierName?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  courierPhone?: string;
 
   @IsOptional()
   @IsString()

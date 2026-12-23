@@ -19,6 +19,7 @@ const PROTECTED_CATEGORIES = new Set([
   'national-cards',
   'tickets',
   'deposit-receipts',
+  'courier-photos',
 ]);
 
 function contentTypeFromFilename(filename: string): string {

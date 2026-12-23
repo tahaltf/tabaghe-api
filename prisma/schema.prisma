@@ -419,6 +419,17 @@ model User {
 
   /** اسلاگ یکتای ویترین فروشگاه عمومی (/seller/:shopSlug) */
   shopSlug            String?        @unique
+  /** ادمین نمایش اطلاعات تماس و شبکه‌های فروشگاه را فعال کرده است */
+  storeProfileEnabled Boolean        @default(false)
+  storePhone          String?
+  storeAddress        String?
+  storeInstagram      String?
+  storeTelegram       String?
+  storeBale           String?
+  storeEitaa          String?
+  storeWebsite        String?
+  /// لینک‌های شبکه‌های اجتماعی فروشگاه؛ kind برابر instagram/telegram/bale/eitaa/other
+  storeSocialLinks    Json?
   /** کد دعوت یکتای کاربر برای معرفی دوستان */
   inviteCode          String?        @unique
   /** درصد پاداش دعوت اختصاصی (null = پیش‌فرض سراسری REFERRAL_COMMISSION_PERCENT) */
@@ -1263,6 +1274,12 @@ model RepairRequest {
   // ارسال کاربر به طبقه
   shippingTrackingCode String?
   shippingVideo        String?
+  shippingProvince     String?
+  shippingCity         String?
+  shippingMethod       ShipmentMethod?
+  shippingCourierName  String?
+  shippingCourierPhone String?
+  shippingCourierPhoto String?
 
   // کارشناسی و نتیجه
   inspectionResult     String?             // توضیحات نتیجه بررسی
@@ -1273,6 +1290,10 @@ model RepairRequest {
   returnTrackingCode   String?
   returnVideo          String?
   returnConfirmDeadline DateTime?
+  returnShipmentMethod ShipmentMethod?
+  returnCourierName    String?
+  returnCourierPhone   String?
+  returnCourierPhoto   String?
 
   tickets              Ticket[]
   createdAt            DateTime            @default(now())
@@ -1488,6 +1509,14 @@ model Order {
 // کدهای رهگیری ارسال شده از سمت انبار طبقه به کاربران
   hubToBuyerTrackingCode  String?
   hubToSellerTrackingCode String?
+  hubToBuyerShipmentMethod ShipmentMethod?
+  hubToBuyerCourierName    String?
+  hubToBuyerCourierPhone   String?
+  hubToBuyerCourierPhoto   String?
+  hubToSellerShipmentMethod ShipmentMethod?
+  hubToSellerCourierName    String?
+  hubToSellerCourierPhone   String?
+  hubToSellerCourierPhoto   String?
 
   // وضعیت تایید دریافت توسط طرفین (چون تو معاوضه هر دو باید تایید کنن)
   buyerConfirmedDelivery  Boolean @default(false)
@@ -1529,18 +1558,33 @@ paymentMethod    PaymentMethod @default(GATEWAY)
   shippingAddress    String?
   shippingPostalCode String?
   shippingPhone      String?
+  shippingProvince   String?
+  shippingCity       String?
   trackingCode       String?
+  shipmentMethod     ShipmentMethod?
+  courierName        String?
+  courierPhone       String?
+  courierPhoto       String?
+  courierOriginAddressId String?
 
   // --- اطلاعات ارسال به فروشنده (مخصوص معاوضه) ---
   sellerShippingAddress    String?
   sellerShippingPostalCode String?
   sellerShippingPhone      String?
+  sellerShippingProvince   String?
+  sellerShippingCity       String?
   sellerTrackingCode       String?
+  buyerShipmentMethod      ShipmentMethod?
+  buyerCourierName         String?
+  buyerCourierPhone        String?
+  buyerCourierPhoto        String?
 
   // --- کارشناسی فنی (جدید) ---
   requiresVerification Boolean  @default(false) // آیا خریدار تاییدیه فنی خواسته؟
   verificationFee      Decimal  @default(0)     // مبلغ کارشناسی در زمان ثبت سفارش
   platformAddress      String?  // اسنپ‌شات آدرس طبقه در لحظه سفارش
+  platformProvince     String?
+  platformCity         String?
 
   status            OrderStatus @default(PENDING)
   /** زمان نهایی‌شدن سفارش (برای نگهداری موقت ویدیوها) */
@@ -1579,6 +1623,10 @@ paymentMethod    PaymentMethod @default(GATEWAY)
   // --- مرجوعی پس از اختلاف ---
   returnTrackingCode   String?   // کد رهگیری مرجوعی که خریدار ثبت می‌کند
   returnPackagingVideo String?   // ویدیوی بسته‌بندی مرجوعی خریدار
+  returnShipmentMethod ShipmentMethod?
+  returnCourierName    String?
+  returnCourierPhone   String?
+  returnCourierPhoto   String?
   returnShippedAt      DateTime? // زمان ثبت مرجوعی توسط خریدار
   /** پایان مهلت تایید دریافت مرجوعی توسط فروشنده */
   returnConfirmDeadline DateTime?
@@ -1623,6 +1671,11 @@ enum DisputeOutcome {
   RELEASE_SELLER    // آزاد کردن کامل برای فروشنده
   PARTIAL_REFUND    // تقسیم/بازگشت جزئی
   CANCEL            // لغو بدون تسویه خاص
+}
+
+enum ShipmentMethod {
+  POST
+  COURIER
 }
 
 // 👈 جدول تنظیمات سیستم برای ادمین

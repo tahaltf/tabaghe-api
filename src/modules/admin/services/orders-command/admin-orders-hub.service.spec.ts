@@ -53,6 +53,12 @@ describe('AdminOrdersHubService - exchange outbound notifications', () => {
       {} as never,
       operationalNotify as never,
       { tryTrustedShipmentRelease: jest.fn() } as never,
+      {
+        eligibilityForOrder: jest.fn().mockResolvedValue({
+          hubToBuyer: true,
+          hubToSeller: true,
+        }),
+      } as never,
     );
 
     return { service, prisma, operationalNotify, existing };

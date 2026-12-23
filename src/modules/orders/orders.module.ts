@@ -29,6 +29,7 @@ import { OrdersEarlyEscrowService } from './services/command/orders-early-escrow
 import { OrdersCompletionService } from './services/command/orders-completion.service';
 import { OrdersUnpaidCancelService } from './services/command/orders-unpaid-cancel.service';
 import { OrdersSchedulerService } from './services/scheduler/orders-scheduler.service';
+import { ShipmentCityService } from './shipment-city.service';
 
 @Module({
   imports: [
@@ -59,6 +60,7 @@ import { OrdersSchedulerService } from './services/scheduler/orders-scheduler.se
     OrdersCompletionService,
     OrdersUnpaidCancelService,
     OrdersSchedulerService,
+    ShipmentCityService,
     OrdersCommandService,
     OrdersService,
     OrdersAdminService,
@@ -74,6 +76,7 @@ import { OrdersSchedulerService } from './services/scheduler/orders-scheduler.se
     OrdersResponseEnrichmentService,
     OrdersCheckoutService,
     OrdersEarlyEscrowService,
+    ShipmentCityService,
   ],
 })
 export class OrdersModule {}

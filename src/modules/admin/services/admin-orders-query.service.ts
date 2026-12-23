@@ -16,6 +16,7 @@ import {
   ADMIN_ORDER_SURVEY_SELECT,
   mapSurveyForAdmin,
 } from './admin-order-survey.util';
+import { ShipmentCityService } from '../../orders/shipment-city.service';
 
 const ORDER_LIST_INCLUDE = {
   listing: { select: { id: true, title: true, type: true, thumbnail: true } },
@@ -38,7 +39,10 @@ export type AdminOrderItem = Prisma.OrderGetPayload<{
 
 @Injectable()
 export class AdminOrdersQueryService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly shipmentCity: ShipmentCityService,
+  ) {}
 
   async list(
     query: AdminOrderListQueryDto,
@@ -334,6 +338,8 @@ export class AdminOrdersQueryService {
       purchaseEscrowPresence = { sellerBlocked, buyerPaid };
     }
 
+    const courierEligibility = await this.shipmentCity.eligibilityForOrder(order);
+
     return {
       ...orderRest,
       postPurchaseSurveys: (postPurchaseSurveys ?? []).map(mapSurveyForAdmin),
@@ -341,6 +347,7 @@ export class AdminOrdersQueryService {
       exchangeOffer,
       exchangePaymentSources,
       purchaseEscrowPresence,
+      courierEligibility,
     };
   }
 }

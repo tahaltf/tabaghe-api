@@ -94,6 +94,11 @@ export class AdminOrdersQueryController {
       dto.status,
       dto.note,
       dto.rejectedReturnTrackingCode,
+      {
+        shipmentMethod: dto.rejectedReturnShipmentMethod,
+        courierName: dto.rejectedReturnCourierName,
+        courierPhone: dto.rejectedReturnCourierPhone,
+      },
     );
   }
 

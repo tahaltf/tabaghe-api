@@ -76,6 +76,15 @@ import {
 import { BUYER_CONFIRM_ELIGIBLE_STATUSES } from '../query/orders-response-enrichment.service';
 import { OrdersSchedulerService } from '../scheduler/orders-scheduler.service';
 import { OrdersEarlyEscrowService } from './orders-early-escrow.service';
+import { ShipmentCityService } from '../../shipment-city.service';
+import {
+  assertCourierFields,
+  assertPostalTracking,
+  resolveShipmentMethod,
+  type CourierShipmentInput,
+} from '../../../../common/shipping/courier-input.util';
+import { hasShipmentProof } from '../../../../common/shipping/shipment-proof.util';
+import { isSameCity } from '../../../../common/shipping/city-match.util';
 
 @Injectable()
 export class OrdersShippingService {
@@ -91,24 +100,40 @@ export class OrdersShippingService {
     @Inject(forwardRef(() => OrdersSchedulerService))
     private readonly scheduler: OrdersSchedulerService,
     private readonly earlyEscrow: OrdersEarlyEscrowService,
+    private readonly shipmentCity: ShipmentCityService,
   ) {}
 
   async updateTrackingCode(
     userId: string,
     orderId: string,
-    trackingCode: string,
+    trackingCodeOrInput: string | (CourierShipmentInput & { videoPath?: string }),
     videoPath?: string,
   ) {
-    if (!/^\d{24}$/.test(trackingCode)) {
-      throw new BadRequestException('کد رهگیری باید دقیقاً ۲۴ رقم باشد.');
+    const input: CourierShipmentInput & { videoPath?: string } =
+      typeof trackingCodeOrInput === 'string'
+        ? { trackingCode: trackingCodeOrInput, videoPath }
+        : trackingCodeOrInput;
+    const resolvedVideoPath = input.videoPath ?? videoPath;
+    const shipmentMethod = resolveShipmentMethod(input.shipmentMethod);
+    let trackingCode = '';
+    let courierName: string | null = null;
+    let courierPhone: string | null = null;
+
+    if (shipmentMethod === 'POST') {
+      trackingCode = assertPostalTracking(input.trackingCode, true);
+    } else {
+      const courier = assertCourierFields(input);
+      courierName = courier.courierName;
+      courierPhone = courier.courierPhone;
     }
 
     // ویدیوی بسته‌بندی برای هرگونه ارسال (فروش/معاوضه) الزامی است
-    if (!videoPath) {
+    if (!resolvedVideoPath) {
       throw new BadRequestException(
         'ویدیوی بسته‌بندی کالا الزامی است. لطفاً هنگام بسته‌بندی از کالا فیلم بگیرید.',
       );
     }
+    videoPath = resolvedVideoPath;
 
     const order = await this.prisma.order.findUnique({
       where: { id: orderId },
@@ -172,22 +197,55 @@ export class OrdersShippingService {
     }
 
     // جایگذاری صحیح کد رهگیری و ویدیو بر اساس شخص ارسال‌کننده
+    if (shipmentMethod === 'COURIER') {
+      await this.assertCourierAllowed(order, isSeller, isBuyer, input.originAddressId);
+    }
+
     if (isSeller) {
-      if (order.trackingCode) {
+      if (
+        hasShipmentProof({
+          trackingCode: order.trackingCode,
+          shipmentMethod: order.shipmentMethod,
+          courierName: order.courierName,
+        })
+      ) {
         throw new BadRequestException(
-          'شما قبلاً کد رهگیری این ارسال را ثبت کرده‌اید',
+          'شما قبلاً اطلاعات این ارسال را ثبت کرده‌اید',
         );
       }
-      updateData.trackingCode = trackingCode;
+      updateData.shipmentMethod = shipmentMethod;
       updateData.packagingVideo = videoPath;
+      if (shipmentMethod === 'COURIER') {
+        updateData.courierName = courierName;
+        updateData.courierPhone = courierPhone;
+        updateData.courierPhoto = input.courierPhoto ?? null;
+        updateData.courierOriginAddressId = input.originAddressId ?? null;
+        updateData.trackingCode = null;
+      } else {
+        updateData.trackingCode = trackingCode;
+      }
     } else if (order.type === OrderType.EXCHANGE && isBuyer) {
-      if (order.sellerTrackingCode) {
+      if (
+        hasShipmentProof({
+          trackingCode: order.sellerTrackingCode,
+          shipmentMethod: order.buyerShipmentMethod,
+          courierName: order.buyerCourierName,
+        })
+      ) {
         throw new BadRequestException(
-          'شما قبلاً کد رهگیری این ارسال را ثبت کرده‌اید',
+          'شما قبلاً اطلاعات این ارسال را ثبت کرده‌اید',
         );
       }
-      updateData.sellerTrackingCode = trackingCode;
+      updateData.buyerShipmentMethod = shipmentMethod;
       updateData.buyerPackagingVideo = videoPath;
+      if (shipmentMethod === 'COURIER') {
+        updateData.buyerCourierName = courierName;
+        updateData.buyerCourierPhone = courierPhone;
+        updateData.buyerCourierPhoto = input.courierPhoto ?? null;
+        updateData.sellerTrackingCode = null;
+      } else {
+        updateData.sellerTrackingCode = trackingCode;
+      }
     } else {
       throw new ForbiddenException(
         'شما مجاز به ثبت اطلاعات ارسال برای این سفارش نیستید',
@@ -196,10 +254,28 @@ export class OrdersShippingService {
 
     // در معاوضه: بعد از ثبت اولین ارسال، مهلت ارسال طرف مقابل از تنظیمات ادمین تمدید می‌شود.
     if (order.type === OrderType.EXCHANGE) {
-      const sellerTrackingAfter = isSeller ? trackingCode : order.trackingCode;
+      const sellerTrackingAfter = isSeller
+        ? shipmentMethod === 'COURIER'
+          ? 'COURIER'
+          : trackingCode
+        : hasShipmentProof({
+              trackingCode: order.trackingCode,
+              shipmentMethod: order.shipmentMethod,
+              courierName: order.courierName,
+            })
+          ? '1'
+          : '';
       const buyerTrackingAfter = isBuyer
-        ? trackingCode
-        : order.sellerTrackingCode;
+        ? shipmentMethod === 'COURIER'
+          ? 'COURIER'
+          : trackingCode
+        : hasShipmentProof({
+              trackingCode: order.sellerTrackingCode,
+              shipmentMethod: order.buyerShipmentMethod,
+              courierName: order.buyerCourierName,
+            })
+          ? '1'
+          : '';
       const onlyOneSideShipped =
         Boolean(sellerTrackingAfter) !== Boolean(buyerTrackingAfter);
       if (onlyOneSideShipped) {
@@ -243,6 +319,79 @@ export class OrdersShippingService {
     }
 
     return updated;
+  }
+
+  private async assertCourierAllowed(
+    order: {
+      id: string;
+      type: string;
+      sellerId: string;
+      buyerId: string;
+      shippingAddress?: string | null;
+      shippingPostalCode?: string | null;
+      shippingProvince?: string | null;
+      shippingCity?: string | null;
+      sellerShippingAddress?: string | null;
+      sellerShippingPostalCode?: string | null;
+      sellerShippingProvince?: string | null;
+      sellerShippingCity?: string | null;
+      platformProvince?: string | null;
+      platformCity?: string | null;
+      requiresVerification?: boolean | null;
+      listing?: { sellerRequiresVerification?: boolean | null } | null;
+    },
+    isSeller: boolean,
+    isBuyer: boolean,
+    originAddressId?: string | null,
+  ) {
+    const eligibility = await this.shipmentCity.eligibilityForOrder({
+      ...order,
+      requiresVerification:
+        order.requiresVerification || order.listing?.sellerRequiresVerification,
+    });
+    if (isSeller && order.type !== 'EXCHANGE') {
+      const needsHub =
+        Boolean(order.requiresVerification) ||
+        Boolean(order.listing?.sellerRequiresVerification);
+      const destination = needsHub
+        ? await this.shipmentCity.resolveHubPlace(order)
+        : await this.shipmentCity.resolvePlace({
+            province: order.shippingProvince,
+            city: order.shippingCity,
+            postalCode: order.shippingPostalCode,
+            address: order.shippingAddress,
+          });
+      await this.shipmentCity.assertSellerCourierOrigin({
+        sellerId: order.sellerId,
+        originAddressId,
+        destination,
+      });
+      return;
+    }
+    if (isSeller && !eligibility.sellerToHub) {
+      throw new BadRequestException(
+        'ارسال با پیک فقط وقتی استان و شهر مبدأ و مقصد یکی باشد ممکن است',
+      );
+    }
+    if (isBuyer && order.type === 'EXCHANGE' && !eligibility.buyerToHub) {
+      throw new BadRequestException(
+        'ارسال با پیک فقط وقتی استان و شهر مبدأ و مقصد یکی باشد ممکن است',
+      );
+    }
+    if (isBuyer && order.type === 'EXCHANGE') {
+      const origin = await this.shipmentCity.resolvePlace({
+        province: order.shippingProvince,
+        city: order.shippingCity,
+        postalCode: order.shippingPostalCode,
+        address: order.shippingAddress,
+      });
+      const hub = await this.shipmentCity.resolveHubPlace(order);
+      if (!isSameCity(origin, hub)) {
+        throw new BadRequestException(
+          'ارسال با پیک فقط وقتی استان و شهر مبدأ و مقصد یکی باشد ممکن است',
+        );
+      }
+    }
   }
 
   async setExchangeSellerRelistChoice(

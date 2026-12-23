@@ -28,6 +28,14 @@ import { UserPanelAccessService } from './user-panel-access.service';
 import type { UserPanelAccessMap } from './config/user-panel-access.registry';
 import { ensureUserShopSlug } from '../../common/user/shop-slug.util';
 import {
+  normalizeStoreAddress,
+  normalizeStorePhone,
+  normalizeStoreProfile,
+  normalizeStoreSocialLinks,
+  socialColumnsFromLinks,
+  touchesStoreProfile,
+} from '../../common/user/store-profile.util';
+import {
   isFinancialVerified,
   isIdentityVerified,
   maskBankCardNumber,
@@ -57,6 +65,15 @@ const MY_PROFILE_SELECT = {
   avatar: true,
   bio: true,
   shopSlug: true,
+  storeProfileEnabled: true,
+  storePhone: true,
+  storeAddress: true,
+  storeInstagram: true,
+  storeTelegram: true,
+  storeBale: true,
+  storeEitaa: true,
+  storeWebsite: true,
+  storeSocialLinks: true,
   notifyEmail: true,
   notifySms: true,
   notifyPush: true,
@@ -1189,6 +1206,29 @@ export class UsersService {
     if (nationalCardImageFilename) {
       data.nationalCardImage = nationalCardImageFilename;
       data.status = UserStatus.PENDING;
+    }
+
+    if (touchesStoreProfile(dto)) {
+      const current = await this.prisma.user.findUnique({
+        where: { id: userId },
+        select: { storeProfileEnabled: true },
+      });
+      if (!current?.storeProfileEnabled) {
+        throw new BadRequestException('نمایش اطلاعات فروشگاه برای این حساب فعال نیست');
+      }
+      if (dto.storeSocialLinks !== undefined) {
+        const links = normalizeStoreSocialLinks(dto.storeSocialLinks);
+        Object.assign(data, socialColumnsFromLinks(links), {
+          storePhone:
+            dto.storePhone !== undefined ? normalizeStorePhone(dto.storePhone) : undefined,
+          storeAddress:
+            dto.storeAddress !== undefined
+              ? normalizeStoreAddress(dto.storeAddress)
+              : undefined,
+        });
+      } else {
+        Object.assign(data, normalizeStoreProfile(dto));
+      }
     }
 
     try {

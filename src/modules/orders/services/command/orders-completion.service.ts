@@ -77,6 +77,14 @@ import { BUYER_CONFIRM_ELIGIBLE_STATUSES } from '../query/orders-response-enrich
 
 import { OrdersSchedulerService } from '../scheduler/orders-scheduler.service';
 import { ReferralRewardService } from '../../../referral/referral-reward.service';
+import { ShipmentCityService } from '../../shipment-city.service';
+import {
+  assertCourierFields,
+  assertPostalTracking,
+  resolveShipmentMethod,
+  type CourierShipmentInput,
+} from '../../../../common/shipping/courier-input.util';
+import { hasShipmentProof } from '../../../../common/shipping/shipment-proof.util';
 
 @Injectable()
 export class OrdersCompletionService {
@@ -94,18 +102,33 @@ export class OrdersCompletionService {
     private readonly responseEnrichment: OrdersResponseEnrichmentService,
     private readonly referralReward: ReferralRewardService,
     private readonly earlyEscrow: OrdersEarlyEscrowService,
+    private readonly shipmentCity: ShipmentCityService,
   ) {}
 
   async submitReturnTrackingCode(
     userId: string,
     orderId: string,
-    trackingCode: string,
+    trackingCodeOrInput: string | (CourierShipmentInput & { videoPath?: string }),
     videoPath?: string,
   ) {
-    if (!/^\d{24}$/.test(trackingCode)) {
-      throw new BadRequestException('کد رهگیری باید دقیقاً ۲۴ رقم باشد.');
+    const input: CourierShipmentInput & { videoPath?: string } =
+      typeof trackingCodeOrInput === 'string'
+        ? { trackingCode: trackingCodeOrInput, videoPath }
+        : trackingCodeOrInput;
+    const resolvedVideoPath = input.videoPath ?? videoPath;
+    const shipmentMethod = resolveShipmentMethod(input.shipmentMethod);
+    let trackingCode: string | null = null;
+    let courierName: string | null = null;
+    let courierPhone: string | null = null;
+
+    if (shipmentMethod === 'POST') {
+      trackingCode = assertPostalTracking(input.trackingCode, true);
+    } else {
+      const courier = assertCourierFields(input);
+      courierName = courier.courierName;
+      courierPhone = courier.courierPhone;
     }
-    if (!videoPath) {
+    if (!resolvedVideoPath) {
       throw new BadRequestException('ویدیوی بسته‌بندی مرجوعی الزامی است.');
     }
 
@@ -126,8 +149,22 @@ export class OrdersCompletionService {
         'این سفارش در وضعیت مناسب برای ثبت مرجوعی نیست',
       );
     }
-    if (order.returnTrackingCode) {
-      throw new BadRequestException('کد رهگیری مرجوعی قبلاً ثبت شده است');
+    if (
+      hasShipmentProof({
+        trackingCode: order.returnTrackingCode,
+        shipmentMethod: order.returnShipmentMethod,
+        courierName: order.returnCourierName,
+      })
+    ) {
+      throw new BadRequestException('اطلاعات مرجوعی قبلاً ثبت شده است');
+    }
+    if (shipmentMethod === 'COURIER') {
+      const eligibility = await this.shipmentCity.eligibilityForOrder(order);
+      if (!eligibility.returnBuyerToSeller) {
+        throw new BadRequestException(
+          'ارسال با پیک فقط وقتی استان و شهر مبدأ و مقصد یکی باشد ممکن است',
+        );
+      }
     }
 
     const minutes = await this.settings.getSellerReturnConfirmDeadlineMinutes();
@@ -137,7 +174,11 @@ export class OrdersCompletionService {
       where: { id: orderId },
       data: {
         returnTrackingCode: trackingCode,
-        returnPackagingVideo: videoPath,
+        returnShipmentMethod: shipmentMethod,
+        returnCourierName: courierName,
+        returnCourierPhone: courierPhone,
+        returnCourierPhoto: input.courierPhoto ?? null,
+        returnPackagingVideo: resolvedVideoPath,
         returnShippedAt: new Date(),
         returnConfirmDeadline,
         status: OrderStatus.RETURN_SHIPPED,
@@ -491,7 +532,13 @@ export class OrdersCompletionService {
           }
 
           if (isBuyer) {
-            if (!order.hubToBuyerTrackingCode?.trim()) {
+            if (
+              !hasShipmentProof({
+                trackingCode: order.hubToBuyerTrackingCode,
+                shipmentMethod: order.hubToBuyerShipmentMethod,
+                courierName: order.hubToBuyerCourierName,
+              })
+            ) {
               throw new BadRequestException(
                 'تا زمان ثبت کد رهگیری مرجوعی کالای شما، امکان تایید دریافت وجود ندارد.',
               );
@@ -503,7 +550,13 @@ export class OrdersCompletionService {
             }
           }
           if (isSeller) {
-            if (!order.hubToSellerTrackingCode?.trim()) {
+            if (
+              !hasShipmentProof({
+                trackingCode: order.hubToSellerTrackingCode,
+                shipmentMethod: order.hubToSellerShipmentMethod,
+                courierName: order.hubToSellerCourierName,
+              })
+            ) {
               throw new BadRequestException(
                 'تا زمان ثبت کد رهگیری مرجوعی کالای شما، امکان تایید دریافت وجود ندارد.',
               );
@@ -608,7 +661,13 @@ export class OrdersCompletionService {
           );
         }
         if (isBuyer) {
-          if (!order.hubToBuyerTrackingCode?.trim()) {
+          if (
+            !hasShipmentProof({
+              trackingCode: order.hubToBuyerTrackingCode,
+              shipmentMethod: order.hubToBuyerShipmentMethod,
+              courierName: order.hubToBuyerCourierName,
+            })
+          ) {
             throw new BadRequestException(
               'تا زمان ثبت کد رهگیری ارسال کالای شما از هاب، امکان تایید دریافت وجود ندارد.',
             );
@@ -620,7 +679,13 @@ export class OrdersCompletionService {
           }
         }
         if (isSeller) {
-          if (!order.hubToSellerTrackingCode?.trim()) {
+          if (
+            !hasShipmentProof({
+              trackingCode: order.hubToSellerTrackingCode,
+              shipmentMethod: order.hubToSellerShipmentMethod,
+              courierName: order.hubToSellerCourierName,
+            })
+          ) {
             throw new BadRequestException(
               'تا زمان ثبت کد رهگیری ارسال کالای شما از هاب، امکان تایید دریافت وجود ندارد.',
             );

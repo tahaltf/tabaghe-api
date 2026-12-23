@@ -44,6 +44,7 @@ import { AdminSetUserRatingDto } from '../dto/admin-user-rating.dto';
 import { AdminSetUserTrustScoreDto } from '../dto/admin-user-trust-score.dto';
 import { AdminSetUserApprovedDto } from '../dto/admin-user-approved.dto';
 import { AdminSetUserPayoutOnShipmentDto } from '../dto/admin-user-payout-on-shipment.dto';
+import { AdminSetUserStoreProfileDto } from '../dto/admin-user-store-profile.dto';
 import { AdminUpdateUserReferralSettingsDto } from '../dto/admin-user-referral-settings.dto';
 import { AdminCreateUserDto } from '../dto/admin-create-user.dto';
 import { AdminUpdateUserProfileDto } from '../dto/admin-update-user-profile.dto';
@@ -218,6 +219,16 @@ export class AdminUsersQueryController {
     @Body() dto: AdminSetUserPayoutOnShipmentDto,
   ) {
     return this.service.setUserPayoutOnShipment(actor, id, dto.payoutOnShipment);
+  }
+
+  @Patch(':id/store-profile')
+  @RequirePermission('users.update')
+  setStoreProfile(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Param('id') id: string,
+    @Body() dto: AdminSetUserStoreProfileDto,
+  ) {
+    return this.service.setUserStoreProfile(actor, id, dto.storeProfileEnabled);
   }
 
   @Patch(':id/rating')

@@ -12,6 +12,7 @@ import { PrismaService } from '../../../infrastructure/prisma/prisma.service';
 import { TtlCacheService } from '../../../infrastructure/cache/ttl-cache.service';
 import { CategoryTreeCacheService } from '../../../common/category/category-tree-cache.service';
 import { ensureUserShopSlug } from '../../../common/user/shop-slug.util';
+import { publicStoreProfile } from '../../../common/user/store-profile.util';
 import {
   buildPaginationMeta,
   PaginatedResult,
@@ -159,6 +160,7 @@ const DETAIL_INCLUDE = {
       firstName: true,
       lastName: true,
       displayName: true,
+      shopSlug: true,
       avatar: true,
       isVerified: true,
       isApproved: true,
@@ -855,6 +857,15 @@ export class ListingQueryService {
       shopSlug: true,
       rating: true,
       isVerified: true,
+      storeProfileEnabled: true,
+      storePhone: true,
+      storeAddress: true,
+      storeInstagram: true,
+      storeTelegram: true,
+      storeBale: true,
+      storeEitaa: true,
+      storeWebsite: true,
+      storeSocialLinks: true,
     } as const;
 
     let user = await this.prisma.user.findUnique({
@@ -907,6 +918,7 @@ export class ListingQueryService {
         rating: user.rating,
         isVerified: user.isVerified,
         completedTrades,
+        storeProfile: publicStoreProfile(user),
       },
       listings,
       pagination: buildPaginationMeta(page, pageSize, total),

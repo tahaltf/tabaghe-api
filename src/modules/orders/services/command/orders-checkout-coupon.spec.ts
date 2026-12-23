@@ -15,6 +15,7 @@ import { QuotaService } from '../../../quota/quota.service';
 import { ListingCommandService } from '../../../listing/services/listing-command.service';
 import { OrdersSettingsService } from '../../orders-settings.service';
 import { CouponsService } from '../../../coupons/coupons.service';
+import { CurrencyService } from '../../../currency/currency.service';
 import { OrdersCheckoutService } from './orders-checkout.service';
 
 describe('OrdersCheckoutService coupon', () => {
@@ -56,6 +57,13 @@ describe('OrdersCheckoutService coupon', () => {
         { provide: ListingCommandService, useValue: {} },
         { provide: OrdersSettingsService, useValue: {} },
         { provide: CouponsService, useValue: couponsServiceMock },
+        {
+          provide: CurrencyService,
+          useValue: {
+            getEffectiveRate: jest.fn().mockResolvedValue(1),
+            applyRate: jest.fn((amount: number) => amount),
+          },
+        },
       ],
     }).compile();
 

@@ -22,9 +22,23 @@ export class UpdateOrderStatusDto {
 
   @IsOptional()
   @IsString()
-  @MinLength(3)
   @MaxLength(120)
   rejectedReturnTrackingCode?: string;
+
+  @IsOptional()
+  @IsString()
+  @IsIn(['POST', 'COURIER'])
+  rejectedReturnShipmentMethod?: 'POST' | 'COURIER';
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  rejectedReturnCourierName?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  rejectedReturnCourierPhone?: string;
 }
 
 export class UpdateTrackingCodeDto {
@@ -60,21 +74,63 @@ export class ResolveOrderEscrowDto {
 
   @IsOptional()
   @IsString()
-  @MinLength(3)
   @MaxLength(120)
   returnTrackingCode?: string;
 
   @IsOptional()
   @IsString()
-  @MinLength(3)
   @MaxLength(120)
   returnTrackingCodeToBuyer?: string;
 
   @IsOptional()
   @IsString()
-  @MinLength(3)
   @MaxLength(120)
   returnTrackingCodeToSeller?: string;
+
+  @IsOptional()
+  @IsString()
+  @IsIn(['POST', 'COURIER'])
+  returnShipmentMethod?: 'POST' | 'COURIER';
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  returnCourierName?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  returnCourierPhone?: string;
+
+  @IsOptional()
+  @IsString()
+  @IsIn(['POST', 'COURIER'])
+  returnShipmentMethodToBuyer?: 'POST' | 'COURIER';
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  returnCourierNameToBuyer?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  returnCourierPhoneToBuyer?: string;
+
+  @IsOptional()
+  @IsString()
+  @IsIn(['POST', 'COURIER'])
+  returnShipmentMethodToSeller?: 'POST' | 'COURIER';
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  returnCourierNameToSeller?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  returnCourierPhoneToSeller?: string;
 
   @IsOptional()
   @IsString()
@@ -99,6 +155,46 @@ export class SetHubShippingCodesDto {
   @MinLength(3)
   @MaxLength(120)
   hubToSellerTrackingCode?: string;
+
+  @IsOptional()
+  @IsString()
+  @IsIn(['POST', 'COURIER'])
+  hubToBuyerShipmentMethod?: 'POST' | 'COURIER';
+
+  @IsOptional()
+  @IsString()
+  @IsIn(['POST', 'COURIER'])
+  hubToSellerShipmentMethod?: 'POST' | 'COURIER';
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  hubToBuyerCourierName?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  hubToBuyerCourierPhone?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(180)
+  hubToBuyerCourierPhoto?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  hubToSellerCourierName?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  hubToSellerCourierPhone?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(180)
+  hubToSellerCourierPhoto?: string;
 
   @IsOptional()
   @IsString()
