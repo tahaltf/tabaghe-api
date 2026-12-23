@@ -242,6 +242,92 @@ image_exists() {
   docker image inspect "$1" >/dev/null 2>&1
 }
 
+# Postgres can stay "Running" while crash recovery still rejects clients.
+# pg_isready returns non-zero until the server accepts connections.
+db_accepting_connections() {
+  if docker compose exec -T db pg_isready -q >/dev/null 2>&1; then
+    return 0
+  fi
+  if docker exec tabagheh-db pg_isready -q >/dev/null 2>&1; then
+    return 0
+  fi
+  if docker compose exec -T tabagheh-postgres pg_isready -q >/dev/null 2>&1; then
+    return 0
+  fi
+  return 1
+}
+
+wait_for_database() {
+  local timeout="${DB_READY_TIMEOUT_SEC:-120}"
+  local deadline=$((SECONDS + timeout))
+  local n=0
+  log "waiting for database to accept connections (up to ${timeout}s)..."
+  while (( SECONDS < deadline )); do
+    n=$((n + 1))
+    if db_accepting_connections; then
+      log "database ready (attempt $n)"
+      return 0
+    fi
+    sleep 2
+  done
+  log "database did not accept connections within ${timeout}s"
+  return 1
+}
+
+migrate_output_is_transient() {
+  local out="$1"
+  printf '%s\n' "$out" | grep -qiE 'not yet accepting connections|Consistent recovery state|database system is starting up|Connection refused|ECONNREFUSED|P1001|Can.t reach database server'
+}
+
+disk_free_kb() {
+  df -Pk / | awk 'NR==2 { print $4 }'
+}
+
+# A full disk makes Postgres abort recovery ("No space left on device") and the API stays down.
+ensure_deploy_disk() {
+  local avail
+  avail="$(disk_free_kb)"
+  log "disk free: $((avail / 1024)) MiB"
+  if [ "$avail" -lt 6291456 ]; then
+    log "low disk — pruning unused Docker build cache and dangling images..."
+    docker builder prune -af >/dev/null 2>&1 || true
+    docker image prune -f >/dev/null 2>&1 || true
+    avail="$(disk_free_kb)"
+    log "disk free after prune: $((avail / 1024)) MiB"
+  fi
+  if [ "$avail" -lt 3145728 ]; then
+    log "ERROR: less than 3 GiB free on /. Refusing deploy so the database disk does not fill up."
+    exit 1
+  fi
+}
+
+# Retry only startup races. Real migration errors still fail the deploy.
+run_prisma_migrate() {
+  local attempt
+  local out
+  local rc
+  for attempt in 1 2 3 4 5 6; do
+    if ! wait_for_database; then
+      return 1
+    fi
+    set +e
+    out="$(docker compose run --rm --no-deps --entrypoint npx backend prisma migrate deploy 2>&1)"
+    rc=$?
+    set -e
+    printf '%s\n' "$out"
+    if [ "$rc" -eq 0 ]; then
+      return 0
+    fi
+    if migrate_output_is_transient "$out" && [ "$attempt" -lt 6 ]; then
+      log "migrate hit a database startup race (attempt $attempt) — retrying..."
+      sleep 3
+      continue
+    fi
+    return 1
+  done
+  return 1
+}
+
 # Persistent BuildKit cache on disk — survives image retag/rebuild (frontend SSR stays ~3–6 min vs 15).
 # Do NOT --cache-from :latest/:previous — those are runtime images without a BuildKit cache
 # manifest; BuildKit spends ~30s each and prints ERROR importing cache manifest (non-fatal).
@@ -541,6 +627,8 @@ fi
 
 cd "$ROOT"
 
+ensure_deploy_disk
+
 # Snapshot current :latest before overwrite so we can roll back on bad deploy
 if [ "$BUILD_BE" = "1" ]; then preserve_image_if_exists "$BACKEND_IMAGE"; fi
 if [ "$BUILD_FE" = "1" ]; then preserve_image_if_exists "$FRONTEND_IMAGE"; fi
@@ -611,7 +699,7 @@ reload_gateway_nginx
 # skipping migrate leaves Nest crash-looping (P2022).
 log "database migrate..."
 MIGRATE_ATTEMPTED=1
-if ! docker compose run --rm --no-deps --entrypoint npx backend prisma migrate deploy; then
+if ! run_prisma_migrate; then
   handle_deploy_failure "migrate"
 fi
 docker compose exec -T backend npx prisma generate 2>/dev/null || true
